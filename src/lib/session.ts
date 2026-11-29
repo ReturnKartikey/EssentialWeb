@@ -1,0 +1,204 @@
+import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
+import { SignJWT, jwtVerify } from 'jose';
+import { cookies, headers } from 'next/headers';
+import type { NothingUser, SafeNothingUser } from '@/types';
+
+const globalForSecret = globalThis as unknown as {
+  __essentialSessionSecret?: string;
+};
+
+function getSecretKey(): string {
+  const envSecret = process.env.SESSION_SECRET?.trim();
+  if (envSecret && envSecret.length >= 16) {
+    return envSecret;
+  }
+
+  if (globalForSecret.__essentialSessionSecret) {
+    return globalForSecret.__essentialSessionSecret;
+  }
+
+  // Persist an auto-generated random secret inside DATA_DIR (gitignored) so sessions
+  // remain valid across restarts without ever hardcoding secrets in source control.
+  const dataDir = process.env.DATA_DIR || path.join(process.cwd(), 'data');
+  const secretFile = path.join(dataDir, '.session_secret');
+
+  try {
+    if (fs.existsSync(secretFile)) {
+      const stored = fs.readFileSync(secretFile, 'utf-8').trim();
+      if (stored.length >= 32) {
+        globalForSecret.__essentialSessionSecret = stored;
+        return stored;
+      }
+    }
+  } catch {
+    // ignore read error
+  }
+
+  const generated = crypto.randomBytes(48).toString('hex');
+  try {
+    fs.mkdirSync(dataDir, { recursive: true });
+    fs.writeFileSync(secretFile, generated, { encoding: 'utf-8', mode: 0o600 });
+  } catch {
+    // ignore write error in read-only environments
+  }
+
+  if (process.env.NODE_ENV === 'production') {
+    console.warn(
+      '[Security] SESSION_SECRET env var is not set; using an instance-local generated secret.'
+    );
+  }
+
+  globalForSecret.__essentialSessionSecret = generated;
+  return generated;
+}
+
+function getEncodedKey(): Uint8Array {
+  return new TextEncoder().encode(getSecretKey());
+}
+
+export const COOKIE_NAME = 'nothing_session';
+
+export function toSafeNothingUser(user: NothingUser): SafeNothingUser {
+  return {
+    uuid: user.uuid,
+    email: user.email,
+    userName: user.userName,
+    nickName: user.nickName,
+    avatarLink: user.avatarLink,
+    country: user.country,
+    isDemo: Boolean(user.isDemo),
+    hasRefreshToken: Boolean(user.refreshToken || user.hasRefreshToken),
+    handle: user.handle,
+    bio: user.bio,
+    deviceLabel: user.deviceLabel,
+    joinedAt: user.joinedAt,
+  };
+}
+
+export async function isHttpsConnection(): Promise<boolean> {
+  if (process.env.COOKIE_SECURE === 'true') return true;
+  if (process.env.COOKIE_SECURE === 'false') return false;
+
+  try {
+    const headerList = await headers();
+    const proto =
+      headerList.get('x-forwarded-proto') ||
+      headerList.get('x-forwarded-protocol') ||
+      headerList.get('x-url-scheme');
+    if (proto && proto.toLowerCase().split(',')[0].trim() === 'https') {
+      return true;
+    }
+
+    const referer = headerList.get('referer');
+    if (referer && referer.toLowerCase().startsWith('https://')) {
+      return true;
+    }
+
+    const origin = headerList.get('origin');
+    if (origin && origin.toLowerCase().startsWith('https://')) {
+      return true;
+    }
+  } catch {
+    // headers() unavailable outside request context
+  }
+
+  return false;
+}
+
+export async function signSessionToken(user: NothingUser): Promise<string> {
+  return new SignJWT({
+    uuid: user.uuid,
+    email: user.email,
+    userName: user.userName || user.email.split('@')[0],
+    nickName: user.nickName,
+    avatarLink: user.avatarLink,
+    country: user.country,
+    token: user.token,
+    refreshToken: user.refreshToken,
+    isDemo: Boolean(user.isDemo),
+    handle: user.handle,
+    bio: user.bio,
+    deviceLabel: user.deviceLabel,
+    joinedAt: user.joinedAt,
+  })
+    .setProtectedHeader({ alg: 'HS256' })
+    .setIssuedAt()
+    .setExpirationTime('30d')
+    .sign(getEncodedKey());
+}
+
+export async function verifySessionToken(sessionJwt: string): Promise<NothingUser | null> {
+  if (!sessionJwt) return null;
+  try {
+    const { payload } = await jwtVerify(sessionJwt, getEncodedKey(), {
+      algorithms: ['HS256'],
+    });
+    if (!payload?.uuid || !payload?.token) return null;
+
+    return {
+      uuid: payload.uuid as string,
+      email: (payload.email as string) || 'user@nothing.tech',
+      userName: payload.userName as string | undefined,
+      nickName: payload.nickName as string | undefined,
+      avatarLink: payload.avatarLink as string | undefined,
+      country: payload.country as string | undefined,
+      token: payload.token as string,
+      refreshToken: payload.refreshToken as string | undefined,
+      isDemo: Boolean(payload.isDemo),
+      hasRefreshToken: Boolean(payload.refreshToken),
+      handle: payload.handle as string | undefined,
+      bio: payload.bio as string | undefined,
+      deviceLabel: payload.deviceLabel as string | undefined,
+      joinedAt: payload.joinedAt as string | undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function createSession(user: NothingUser) {
+  const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+  const isSecure = await isHttpsConnection();
+  const session = await signSessionToken(user);
+
+  const cookieStore = await cookies();
+  cookieStore.set(COOKIE_NAME, session, {
+    httpOnly: true,
+    secure: isSecure,
+    expires: expiresAt,
+    sameSite: 'lax',
+    path: '/',
+  });
+
+  return session;
+}
+
+export async function getSession(): Promise<NothingUser | null> {
+  const cookieStore = await cookies();
+  const session = cookieStore.get(COOKIE_NAME)?.value;
+  if (!session) return null;
+  return verifySessionToken(session);
+}
+
+export async function deleteSession() {
+  const cookieStore = await cookies();
+  const isSecure = await isHttpsConnection();
+  try {
+    cookieStore.delete(COOKIE_NAME);
+  } catch {
+    // ignore
+  }
+  try {
+    cookieStore.set(COOKIE_NAME, '', {
+      httpOnly: true,
+      secure: isSecure,
+      maxAge: 0,
+      sameSite: 'lax',
+      path: '/',
+    });
+  } catch {
+    // ignore
+  }
+}
