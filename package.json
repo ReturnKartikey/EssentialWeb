@@ -1,0 +1,37 @@
+{
+  "name": "essential-space-web",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "postbuild": "node -e \"const fs=require('fs'),p=require('path');if(fs.existsSync('.next/standalone')){fs.cpSync('.next/static',p.join('.next/standalone','.next','static'),{recursive:true});fs.cpSync('public',p.join('.next/standalone','public'),{recursive:true});}\"",
+    "start": "node .next/standalone/server.js",
+    "lint": "next lint",
+    "test": "node --experimental-strip-types --test src/lib/clipboard.test.ts src/lib/security.test.ts src/lib/sync-queue.test.ts src/lib/card-serialization.test.ts",
+    "worker:dev": "wrangler dev",
+    "worker:deploy": "next build && wrangler deploy"
+  },
+  "dependencies": {
+    "@types/node-forge": "^1.3.14",
+    "clsx": "^2.1.1",
+    "dexie": "^4.4.7",
+    "jose": "^5.9.6",
+    "lucide-react": "^0.468.0",
+    "next": "^15.1.4",
+    "node-forge": "^1.4.2",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "tailwind-merge": "^2.6.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.7",
+    "@types/react": "^19.0.7",
+    "@types/react-dom": "^19.0.3",
+    "autoprefixer": "^10.4.20",
+    "postcss": "^8.4.49",
+    "tailwindcss": "^3.4.17",
+    "typescript": "^5.7.3",
+    "wrangler": "^4.158.0"
+  }
+}
