@@ -13,3 +13,5 @@ yarn-error.log*
 next-env.d.ts
 *.exe
 .agent/**/bin/
+test-results/
+playwright-report/
