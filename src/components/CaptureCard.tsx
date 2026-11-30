@@ -8,6 +8,7 @@ import {
   formatShortDate,
   getCardSourceBadge,
 } from '@/lib/formatters';
+import { resampleWaveformPeaks } from '@/lib/audio-analysis';
 import { getSafeExternalUrl } from '@/lib/security';
 
 interface CaptureCardProps {
@@ -274,6 +275,11 @@ export function CaptureCard({
             {sourceBadge} · {formatShortDate(card.createTime)}
           </span>
           <div className="flex items-center gap-2">
+            {card.aiPending && (
+              <span className="rounded-full bg-surface-subtle px-2 py-0.5 font-meta-mono text-[10px] text-text-secondary">
+                AI
+              </span>
+            )}
             {(card.conflict || (card.events && card.events.some((e) => e.check === 0))) && (
               <span className="h-2 w-2 rounded-full bg-accent-red" />
             )}
@@ -304,11 +310,11 @@ export function CaptureCard({
                 </span>
               </span>
               <div className="flex h-4 items-center gap-[3px]" aria-hidden="true">
-                {[45, 80, 60, 95, 50, 75, 40, 85, 55, 70, 35, 65].map((h, i) => (
+                {resampleWaveformPeaks(card.audio?.peaks, 14).map((peak, i) => (
                   <span
                     key={i}
                     className="w-[2.5px] rounded-full bg-text-secondary"
-                    style={{ height: `${Math.round((h / 100) * 16)}px` }}
+                    style={{ height: `${Math.max(3, Math.round(peak * 16))}px` }}
                   />
                 ))}
               </div>

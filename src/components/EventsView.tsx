@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useSync } from '@/components/SyncProvider';
 import { MediaPreview } from '@/components/MediaPreview';
 import {
@@ -8,6 +8,7 @@ import {
   formatDetailedTimestamp,
   isUrgentTimestamp,
 } from '@/lib/formatters';
+import { eventToIcs, sanitizeFilename, triggerFileDownload } from '@/lib/export-utils';
 import { getSafeExternalUrl } from '@/lib/security';
 
 interface EventsViewProps {
@@ -32,7 +33,11 @@ export function EventsView({ onBack, onOpenNote, onCreateEvent }: EventsViewProp
     [activeCards]
   );
 
-  const now = Date.now();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 60_000);
+    return () => window.clearInterval(id);
+  }, []);
   const upcoming = useMemo(
     () =>
       events.filter(
@@ -193,6 +198,20 @@ export function EventsView({ onBack, onOpenNote, onCreateEvent }: EventsViewProp
                         <button
                           type="button"
                           onClick={() =>
+                            triggerFileDownload(
+                              `${sanitizeFilename(featured.event.title)}.ics`,
+                              eventToIcs(featured.event, featured.card),
+                              'text/calendar;charset=utf-8'
+                            )
+                          }
+                          className="essential-focus inline-flex h-9 items-center gap-1.5 rounded-full bg-surface-subtle px-4 font-label-btn text-xs text-text-primary transition-colors hover:bg-text-primary hover:text-on-primary"
+                        >
+                          <span className="material-symbols-outlined text-[15px]">event</span>
+                          <span>Add to Calendar (.ics)</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
                             void toggleTodo(featured.card.cardId, featured.event.eventId)
                           }
                           className="essential-focus h-9 rounded-full bg-surface-subtle px-4 font-label-btn text-xs text-text-secondary hover:text-text-primary"
@@ -241,13 +260,30 @@ export function EventsView({ onBack, onOpenNote, onCreateEvent }: EventsViewProp
                     </p>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => void toggleTodo(card.cardId, event.eventId)}
-                    className="essential-focus rounded-full bg-surface-subtle px-4 py-1.5 font-label-btn text-xs text-text-primary"
-                  >
-                    {event.check === 1 ? 'Attended' : 'Done'}
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      aria-label={`Export ${event.title} to calendar`}
+                      onClick={() =>
+                        triggerFileDownload(
+                          `${sanitizeFilename(event.title)}.ics`,
+                          eventToIcs(event, card),
+                          'text/calendar;charset=utf-8'
+                        )
+                      }
+                      className="essential-focus inline-flex items-center gap-1 rounded-full bg-surface-subtle px-3 py-1.5 font-label-btn text-xs text-text-secondary hover:text-text-primary"
+                    >
+                      <span className="material-symbols-outlined text-[15px]">event</span>
+                      <span>.ics</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void toggleTodo(card.cardId, event.eventId)}
+                      className="essential-focus rounded-full bg-surface-subtle px-4 py-1.5 font-label-btn text-xs text-text-primary"
+                    >
+                      {event.check === 1 ? 'Attended' : 'Done'}
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>

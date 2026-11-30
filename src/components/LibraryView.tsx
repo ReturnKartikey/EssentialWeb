@@ -4,6 +4,7 @@ import React, { useMemo, useState } from 'react';
 import { useSync } from '@/components/SyncProvider';
 import { CaptureCard } from '@/components/CaptureCard';
 import { MediaPreview } from '@/components/MediaPreview';
+import { SortMenu } from '@/components/SortMenu';
 import {
   matchesLibraryFilter,
   sortCards,
@@ -17,7 +18,6 @@ interface LibraryViewProps {
   selectedIds: Set<string>;
   onToggleSelect: (cardId: string) => void;
   onClearSelection: () => void;
-  onSelectAll: (cardIds: string[]) => void;
   onOpenNote: (cardId: string) => void;
   onOpenCollection: (collectionId: string) => void;
   onOpenAddToCollection: (cardIds: string[]) => void;
@@ -41,7 +41,6 @@ export function LibraryView({
   selectedIds,
   onToggleSelect,
   onClearSelection,
-  onSelectAll,
   onOpenNote,
   onOpenCollection,
   onOpenAddToCollection,
@@ -81,6 +80,14 @@ export function LibraryView({
 
   const collectionThumbnails = useMemo(() => {
     const map = new Map<string, (typeof activeCards)[number]>();
+    const cardById = new Map(activeCards.map((c) => [c.cardId, c]));
+
+    for (const col of collections) {
+      if (col.coverCardId && cardById.has(col.coverCardId)) {
+        map.set(col.collectionId, cardById.get(col.coverCardId)!);
+      }
+    }
+
     for (const c of activeCards) {
       const colIds =
         c.collectionIds && c.collectionIds.length > 0
@@ -89,13 +96,15 @@ export function LibraryView({
             ? [c.collectionId]
             : [];
       for (const cid of colIds) {
-        if (!map.has(cid) || (c.imageUrl && !map.get(cid)?.imageUrl)) {
+        const colObj = collections.find((col) => col.collectionId === cid);
+        if (colObj?.coverCardId && cardById.has(colObj.coverCardId)) continue;
+        if (!map.has(cid) || ((c.imageUrl || c.cachedImageUrl) && !(map.get(cid)?.imageUrl || map.get(cid)?.cachedImageUrl))) {
           map.set(cid, c);
         }
       }
     }
     return map;
-  }, [activeCards]);
+  }, [activeCards, collections]);
 
   const handleCreateCollectionSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -117,28 +126,16 @@ export function LibraryView({
             <h2 className="font-section-label text-section-label uppercase tracking-widest text-text-secondary">
               COLLECTIONS
             </h2>
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                aria-label="Create new collection"
-                onClick={() => setShowNewCollection((prev) => !prev)}
-                className="essential-focus flex h-8 w-8 items-center justify-center rounded-full text-text-secondary transition-colors hover:bg-surface-card hover:text-text-primary"
-              >
-                <span className="material-symbols-outlined text-[20px]">
-                  {showNewCollection ? 'close' : 'add'}
-                </span>
-              </button>
-              <button
-                type="button"
-                aria-label="Browse collections"
-                onClick={() => {
-                  if (collections[0]) onOpenCollection(collections[0].collectionId);
-                }}
-                className="essential-focus flex h-8 w-8 items-center justify-center rounded-full text-text-secondary transition-colors hover:bg-surface-card hover:text-text-primary"
-              >
-                <span className="material-symbols-outlined text-[20px]">chevron_right</span>
-              </button>
-            </div>
+            <button
+              type="button"
+              aria-label="Create new collection"
+              onClick={() => setShowNewCollection((prev) => !prev)}
+              className="essential-focus flex h-8 w-8 items-center justify-center rounded-full text-text-secondary transition-colors hover:bg-surface-card hover:text-text-primary"
+            >
+              <span className="material-symbols-outlined text-[20px]">
+                {showNewCollection ? 'close' : 'add'}
+              </span>
+            </button>
           </div>
 
           {showNewCollection && (
@@ -223,52 +220,12 @@ export function LibraryView({
               CAPTURES
             </h2>
 
-            <div className="flex items-center gap-space-sm">
-              {selectionMode && displayedCards.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => onSelectAll(displayedCards.map((c) => c.cardId))}
-                  className="essential-focus h-8 rounded-full bg-surface-card px-3 font-label-btn text-xs text-text-primary hover:bg-surface-subtle"
-                >
-                  Select all
-                </button>
-              )}
-
-              <label htmlFor="library-sort" className="sr-only">
-                Sort captures
-              </label>
-              <div className="relative inline-flex items-center rounded-full bg-surface-card">
-                <select
-                  id="library-sort"
-                  value={sortOrder}
-                  onChange={(e) => setSortOrder(e.target.value as SortOrder)}
-                  className="essential-focus h-8 cursor-pointer appearance-none rounded-full bg-transparent pl-3.5 pr-7 font-label-btn text-xs leading-8 text-text-secondary focus:text-text-primary"
-                >
-                  <option value="newest" className="bg-surface-card text-text-primary">
-                    Newest
-                  </option>
-                  <option value="oldest" className="bg-surface-card text-text-primary">
-                    Oldest
-                  </option>
-                  <option value="updated" className="bg-surface-card text-text-primary">
-                    Updated
-                  </option>
-                </select>
-                <span
-                  aria-hidden="true"
-                  className="material-symbols-outlined pointer-events-none absolute right-2 text-[15px] text-text-tertiary"
-                >
-                  expand_more
-                </span>
-              </div>
-
-              <span
-                aria-hidden="true"
-                className="flex h-8 w-8 items-center justify-center text-text-secondary"
-              >
-                <span className="material-symbols-outlined text-[20px]">chevron_right</span>
-              </span>
-            </div>
+            <SortMenu
+              value={sortOrder}
+              onChange={setSortOrder}
+              ariaLabel="Sort captures"
+              size="sm"
+            />
           </div>
 
           {/* Filter Chips (Stitch code.html lines 34-54) */}

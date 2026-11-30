@@ -23,16 +23,19 @@ function getDisplayableSrc(card: Card): string | null {
 
 export function MediaPreview({ card, alt, className = '', compact = false }: MediaPreviewProps) {
   const initialSrc = getDisplayableSrc(card);
+  const sourceKey = `${card.cardId}:${card.cachedImageUrl || ''}:${card.imageUrl || ''}:${card.link?.preview || ''}`;
+  const [prevSourceKey, setPrevSourceKey] = useState(sourceKey);
   const [src, setSrc] = useState<string | null>(initialSrc);
   const [objectUrl, setObjectUrl] = useState<string | null>(null);
   const [attemptedRefresh, setAttemptedRefresh] = useState(false);
   const [failed, setFailed] = useState(false);
 
-  useEffect(() => {
-    setSrc(getDisplayableSrc(card));
+  if (sourceKey !== prevSourceKey) {
+    setPrevSourceKey(sourceKey);
+    setSrc(initialSrc);
     setAttemptedRefresh(false);
     setFailed(false);
-  }, [card.cardId, card.cachedImageUrl, card.imageUrl, card.link?.preview]);
+  }
 
   useEffect(() => {
     let active = true;

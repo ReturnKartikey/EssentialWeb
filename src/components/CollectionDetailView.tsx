@@ -4,6 +4,7 @@ import React, { useMemo, useState } from 'react';
 import { useSync } from '@/components/SyncProvider';
 import { CaptureCard } from '@/components/CaptureCard';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { SortMenu } from '@/components/SortMenu';
 import {
   matchesLibraryFilter,
   sortCards,
@@ -28,7 +29,7 @@ export function CollectionDetailView({
     cards,
     collections,
     toggleTodo,
-    renameCollection,
+    updateCollectionAppearance,
     deleteCollection,
     trashCards,
     assignCollections,
@@ -45,8 +46,17 @@ export function CollectionDetailView({
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
-  const [editingName, setEditingName] = useState(false);
-  const [draftName, setDraftName] = useState('');
+  const [draftName, setDraftName] = useState(() => collection?.name || '');
+  const [savingName, setSavingName] = useState(false);
+  const [prevCollectionKey, setPrevCollectionKey] = useState(
+    collection ? `${collection.collectionId}:${collection.name}` : ''
+  );
+  const currentCollectionKey = collection ? `${collection.collectionId}:${collection.name}` : '';
+  if (collection && currentCollectionKey !== prevCollectionKey) {
+    setPrevCollectionKey(currentCollectionKey);
+    setDraftName(collection.name);
+  }
+
   const [copiedShare, setCopiedShare] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
 
@@ -69,11 +79,15 @@ export function CollectionDetailView({
     });
   };
 
-  const handleRenameSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!draftName.trim()) return;
-    await renameCollection(collectionId, draftName.trim());
-    setEditingName(false);
+  const handleRenameSubmit = async () => {
+    const trimmed = draftName.trim();
+    if (!trimmed || savingName || trimmed === collection?.name) return;
+    setSavingName(true);
+    try {
+      await updateCollectionAppearance(collectionId, { name: trimmed });
+    } finally {
+      setSavingName(false);
+    }
   };
 
   const handleShareCopy = async () => {
@@ -128,53 +142,50 @@ export function CollectionDetailView({
       <button
         type="button"
         onClick={onBack}
-        aria-label="Back to collections"
+        aria-label="Back to Library"
         className="essential-focus mb-5 inline-flex items-center gap-2 rounded-full bg-surface-card px-4 py-1.5 font-section-label text-section-label uppercase text-text-secondary hover:bg-surface-subtle hover:text-text-primary"
       >
         <span className="material-symbols-outlined text-[15px]">arrow_back</span>
-        <span>LIBRARY / COLLECTIONS</span>
+        <span>Library</span>
       </button>
 
       <div className="mb-space-lg flex flex-wrap items-end justify-between gap-4">
-        <div>
-          {editingName ? (
-            <form onSubmit={handleRenameSubmit} className="flex items-center gap-2">
-              <label htmlFor="rename-collection-input" className="sr-only">
-                Rename collection
-              </label>
-              <input
-                id="rename-collection-input"
-                type="text"
-                autoFocus
-                required
-                value={draftName}
-                onChange={(e) => setDraftName(e.target.value)}
-                className="essential-focus h-[48px] rounded-full bg-surface-card px-5 font-headline-lg text-2xl text-text-primary"
-              />
-              <button
-                type="submit"
-                className="essential-focus h-11 rounded-full bg-text-primary px-5 font-label-btn text-xs text-on-primary"
-              >
-                Save
-              </button>
-              <button
-                type="button"
-                onClick={() => setEditingName(false)}
-                className="essential-focus h-11 rounded-full bg-surface-subtle px-4 font-label-btn text-xs text-text-primary"
-              >
-                Cancel
-              </button>
-            </form>
-          ) : (
-            <div className="flex items-center gap-3">
-              <h1 className="font-headline-lg text-headline-lg text-text-primary sm:font-headline-xl sm:text-headline-xl">
-                {collection.name}
-              </h1>
-              <span className="rounded-full bg-surface-card px-3 py-1 font-meta-mono text-meta-mono text-text-secondary tabular-nums">
-                {collectionCards.length}
+        <div className="flex min-w-0 flex-1 items-center gap-3">
+          <input
+            type="text"
+            aria-label="Collection name"
+            value={draftName}
+            onChange={(e) => setDraftName(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                void handleRenameSubmit();
+              } else if (e.key === 'Escape') {
+                setDraftName(collection.name);
+                e.currentTarget.blur();
+              }
+            }}
+            className="-mx-2 min-w-[4ch] max-w-full rounded-[14px] bg-transparent px-2 py-0.5 font-headline-lg text-headline-lg text-text-primary transition-colors hover:bg-surface-subtle/35 focus:bg-surface-subtle/50 focus:outline-none sm:font-headline-xl sm:text-headline-xl [field-sizing:content]"
+          />
+
+          {draftName.trim() && draftName.trim() !== collection.name && (
+            <button
+              type="button"
+              disabled={savingName}
+              onClick={() => void handleRenameSubmit()}
+              aria-label="Save collection name"
+              title="Save collection name"
+              className="essential-focus animate-essential-in flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-text-primary text-on-primary transition-transform hover:scale-[1.06] active:scale-[0.94] disabled:opacity-50"
+            >
+              <span className="material-symbols-outlined text-[18px]">
+                {savingName ? 'hourglass_top' : 'check'}
               </span>
-            </div>
+            </button>
           )}
+
+          <span className="shrink-0 rounded-full bg-surface-card px-3 py-1 font-meta-mono text-meta-mono text-text-secondary tabular-nums">
+            {collectionCards.length}
+          </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-space-sm">
@@ -185,18 +196,6 @@ export function CollectionDetailView({
           >
             <span className="material-symbols-outlined text-[16px]">add</span>
             <span>Add items</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setDraftName(collection.name);
-              setEditingName(true);
-            }}
-            className="essential-focus inline-flex h-9 items-center gap-1.5 rounded-full bg-surface-card px-4 font-label-btn text-xs text-text-primary hover:bg-surface-subtle"
-          >
-            <span className="material-symbols-outlined text-[15px]">edit</span>
-            <span>Rename</span>
           </button>
 
           <button
@@ -265,30 +264,12 @@ export function CollectionDetailView({
         </div>
 
         <div className="flex items-center gap-space-sm">
-          <div className="relative inline-flex items-center rounded-full bg-surface-card">
-            <select
-              aria-label="Sort collection items"
-              value={sortOrder}
-              onChange={(e) => setSortOrder(e.target.value as SortOrder)}
-              className="essential-focus h-9 cursor-pointer appearance-none rounded-full bg-transparent pl-3.5 pr-7 font-label-btn text-xs leading-9 text-text-secondary focus:text-text-primary"
-            >
-              <option value="newest" className="bg-surface-card text-text-primary">
-                Newest
-              </option>
-              <option value="oldest" className="bg-surface-card text-text-primary">
-                Oldest
-              </option>
-              <option value="updated" className="bg-surface-card text-text-primary">
-                Updated
-              </option>
-            </select>
-            <span
-              aria-hidden="true"
-              className="material-symbols-outlined pointer-events-none absolute right-2 text-[15px] text-text-tertiary"
-            >
-              expand_more
-            </span>
-          </div>
+          <SortMenu
+            value={sortOrder}
+            onChange={setSortOrder}
+            ariaLabel="Sort collection items"
+            size="md"
+          />
 
           <div className="flex rounded-full bg-surface-card p-1">
             <button

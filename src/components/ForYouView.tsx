@@ -97,10 +97,10 @@ export function ForYouView({
   return (
     <div className="mx-auto w-full max-w-[1120px] px-6 pb-32 pt-margin lg:px-margin">
       <div className="flex w-full flex-col">
-        {/* Greeting Headline (Stitch for_you/code.html line 5-9) */}
+        {/* Greeting Headline */}
         <section className="mx-auto w-full max-w-[840px]">
-          <h1 className="font-headline-xl-mobile text-headline-xl-mobile tracking-tight text-text-primary sm:font-headline-xl sm:text-headline-xl">
-            You have <span className="font-bold">{eventHeadlineCount}</span>
+          <h1 className="font-headline-xl-mobile text-headline-xl-mobile font-normal tracking-[-0.01em] [word-spacing:0.08em] text-text-primary sm:font-headline-xl sm:text-headline-xl sm:tracking-[-0.01em]">
+            You have {eventHeadlineCount}
           </h1>
         </section>
 
@@ -213,14 +213,6 @@ export function ForYouView({
                 <span className="material-symbols-outlined text-[16px]">add</span>
                 <span>New task</span>
               </button>
-              <span
-                aria-hidden="true"
-                className="flex items-center justify-center text-text-primary"
-              >
-                <span className="material-symbols-outlined text-[20px] font-light">
-                  chevron_right
-                </span>
-              </span>
             </div>
           </div>
 
@@ -280,41 +272,59 @@ export function ForYouView({
               <div className="border-t border-surface-subtle pt-4">
                 <button
                   type="button"
+                  aria-expanded={showCompleted}
                   onClick={() => setShowCompleted((prev) => !prev)}
-                  className="essential-focus flex w-full items-center justify-between font-body-sm text-body-sm text-text-secondary"
+                  className="essential-focus flex w-full items-center justify-between font-body-sm text-body-sm text-text-secondary transition-colors hover:text-text-primary"
                 >
                   <span className="tabular-nums">
                     {showCompleted ? 'Hide' : 'Show'} {completedTasks.length} completed
                   </span>
-                  <span className="material-symbols-outlined text-[18px]">
-                    {showCompleted ? 'expand_less' : 'expand_more'}
+                  <span
+                    aria-hidden="true"
+                    className={`material-symbols-outlined text-[18px] transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none ${
+                      showCompleted ? 'rotate-180' : 'rotate-0'
+                    }`}
+                  >
+                    expand_more
                   </span>
                 </button>
 
-                {showCompleted && (
-                  <div className="mt-4 flex flex-col gap-space-md">
-                    {completedTasks.map(({ event, card }) => (
-                      <div
-                        key={`${card.cardId}-${event.eventId}`}
-                        className="flex items-start gap-space-md text-text-tertiary"
-                      >
-                        <button
-                          type="button"
-                          onClick={() => void toggleTodo(card.cardId, event.eventId)}
-                          aria-label={`Reopen task: ${event.title}`}
-                          className="essential-focus mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-[6px] bg-text-primary text-surface-container-lowest"
+                <div
+                  aria-hidden={!showCompleted}
+                  className={`grid transition-[grid-template-rows,opacity] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none ${
+                    showCompleted ? 'grid-rows-[1fr] opacity-100' : 'pointer-events-none grid-rows-[0fr] opacity-0'
+                  }`}
+                >
+                  <div className="overflow-hidden">
+                    <div
+                      className={`flex flex-col gap-space-md pt-4 transition-transform duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none ${
+                        showCompleted ? 'translate-y-0' : '-translate-y-2'
+                      }`}
+                    >
+                      {completedTasks.map(({ event, card }) => (
+                        <div
+                          key={`${card.cardId}-${event.eventId}`}
+                          className="flex items-start gap-space-md text-text-tertiary"
                         >
-                          <span className="material-symbols-outlined text-[14px] font-bold">
-                            check
+                          <button
+                            type="button"
+                            tabIndex={showCompleted ? 0 : -1}
+                            onClick={() => void toggleTodo(card.cardId, event.eventId)}
+                            aria-label={`Reopen task: ${event.title}`}
+                            className="essential-focus mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-[6px] bg-text-primary text-surface-container-lowest transition-transform active:scale-[0.94]"
+                          >
+                            <span className="material-symbols-outlined text-[14px] font-bold">
+                              check
+                            </span>
+                          </button>
+                          <span className="font-body-md text-body-md line-through">
+                            {event.title}
                           </span>
-                        </button>
-                        <span className="font-body-md text-body-md line-through">
-                          {event.title}
-                        </span>
-                      </div>
-                    ))}
+                        </div>
+                      ))}
+                    </div>
                   </div>
-                )}
+                </div>
               </div>
             )}
           </div>
