@@ -11,7 +11,7 @@ function getEnvSecretKey(): string | null {
   return null;
 }
 
-export async function middleware(req: NextRequest) {
+export async function proxy(req: NextRequest) {
   const { pathname, searchParams } = req.nextUrl;
 
   // 1. Static files, fonts, assets, and Next.js / public API endpoints

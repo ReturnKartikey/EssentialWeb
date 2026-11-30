@@ -7,8 +7,9 @@
     "build": "next build",
     "postbuild": "node -e \"const fs=require('fs'),p=require('path');if(fs.existsSync('.next/standalone')){fs.cpSync('.next/static',p.join('.next/standalone','.next','static'),{recursive:true});fs.cpSync('public',p.join('.next/standalone','public'),{recursive:true});}\"",
     "start": "node .next/standalone/server.js",
-    "lint": "next lint",
-    "test": "node --experimental-strip-types --test src/lib/clipboard.test.ts src/lib/security.test.ts src/lib/sync-queue.test.ts src/lib/card-serialization.test.ts",
+    "lint": "eslint .",
+    "test": "node --experimental-strip-types --test src/lib/clipboard.test.ts src/lib/security.test.ts src/lib/sync-queue.test.ts src/lib/card-serialization.test.ts src/lib/audio-analysis.test.ts src/lib/workspace-url.test.ts src/lib/export-utils.test.ts",
+    "test:e2e": "playwright test",
     "worker:dev": "wrangler dev",
     "worker:deploy": "next build && wrangler deploy"
   },
@@ -16,22 +17,25 @@
     "@types/node-forge": "^1.3.14",
     "clsx": "^2.1.1",
     "dexie": "^4.4.7",
-    "jose": "^5.9.6",
-    "lucide-react": "^0.468.0",
-    "next": "^15.1.4",
-    "node-forge": "^1.4.2",
-    "react": "^19.0.0",
-    "react-dom": "^19.0.0",
-    "tailwind-merge": "^2.6.0"
+    "jose": "^6.2.18",
+    "lucide-react": "^1.84.0",
+    "next": "^16.4.6",
+    "node-forge": "^1.4.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tailwind-merge": "^3.7.1"
   },
   "devDependencies": {
-    "@types/node": "^22.10.7",
-    "@types/react": "^19.0.7",
-    "@types/react-dom": "^19.0.3",
-    "autoprefixer": "^10.4.20",
-    "postcss": "^8.4.49",
-    "tailwindcss": "^3.4.17",
-    "typescript": "^5.7.3",
-    "wrangler": "^4.158.0"
+    "@playwright/test": "^1.65.1",
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "eslint": "^10.16.0",
+    "eslint-config-next": "^16.4.6",
+    "postcss": "^8.5.34",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^6.0.3",
+    "wrangler": "^4.169.1"
   }
 }

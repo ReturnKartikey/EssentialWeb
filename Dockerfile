@@ -1,5 +1,5 @@
 # Multi-stage production build for Essential Space Web Dashboard
-FROM node:22-alpine AS base
+FROM node:24-alpine AS base
 
 FROM base AS deps
 RUN apk add --no-cache libc6-compat

@@ -1,6 +1,133 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme inline {
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-surface-dim: var(--surface);
+  --color-surface-bright: #393939;
+  --color-surface-card: var(--surface-card);
+  --color-surface-subtle: var(--surface-subtle);
+  --color-surface-container-lowest: var(--surface-container-lowest);
+  --color-surface-container-low: var(--surface-container-low);
+  --color-surface-container: var(--surface-container);
+  --color-surface-container-high: var(--surface-container-high);
+  --color-surface-container-highest: var(--surface-container-highest);
+  --color-surface-variant: var(--surface-container-highest);
+  --color-surface-tint: #c6c6c7;
+  --color-background: var(--surface);
+  --color-on-background: var(--on-surface);
+  --color-on-surface: var(--on-surface);
+  --color-on-surface-variant: var(--on-surface-variant);
+  --color-inverse-surface: #e2e2e2;
+  --color-inverse-on-surface: #303030;
+  --color-text-primary: var(--text-primary);
+  --color-text-secondary: var(--text-secondary);
+  --color-text-tertiary: var(--text-tertiary);
+  --color-outline: var(--outline);
+  --color-outline-variant: var(--outline-variant);
+  --color-primary: #ffffff;
+  --color-on-primary: #2f3131;
+  --color-primary-container: #e2e2e2;
+  --color-on-primary-container: #636565;
+  --color-secondary: #c6c6cb;
+  --color-on-secondary: #2f3034;
+  --color-secondary-container: #46464b;
+  --color-on-secondary-container: #b5b4ba;
+  --color-accent-red: var(--accent-red);
+  --color-error: #ffb4ab;
+  --color-on-error: #690005;
+  --color-error-container: #93000a;
+  --color-on-error-container: #ffdad6;
+  --color-ink-primary: var(--text-primary);
+  --color-ink-secondary: var(--text-secondary);
+  --color-ink-muted: var(--text-tertiary);
+
+  --radius-sm: 0.5rem;
+  --radius-md: 1.5rem;
+  --radius-lg: 2rem;
+  --radius-xl: 3rem;
+  --radius-card: 28px;
+  --radius-sheet: 32px;
+
+  --spacing-space-xs: 0.25rem;
+  --spacing-space-sm: 0.5rem;
+  --spacing-space-md: 1rem;
+  --spacing-space-lg: 1.5rem;
+  --spacing-space-xl: 2.25rem;
+  --spacing-gutter: 1.5rem;
+  --spacing-margin: 3rem;
+
+  --font-headline-xl: NType82Headline, NType82, var(--font-space-grotesk), "Space Grotesk", sans-serif;
+  --font-headline-xl-mobile: NType82Headline, NType82, var(--font-space-grotesk), "Space Grotesk", sans-serif;
+  --font-headline-lg: NType82Headline, NType82, var(--font-space-grotesk), "Space Grotesk", sans-serif;
+  --font-display-serif: var(--font-newsreader), Newsreader, serif;
+  --font-section-label: "Helvetica Neue", var(--font-inter), Inter, Roboto, sans-serif;
+  --font-body-lg: "Helvetica Neue", var(--font-inter), Inter, Roboto, sans-serif;
+  --font-body-md: "Helvetica Neue", var(--font-inter), Inter, Roboto, sans-serif;
+  --font-body-sm: "Helvetica Neue", var(--font-inter), Inter, Roboto, sans-serif;
+  --font-label-btn: "Helvetica Neue", var(--font-inter), Inter, Roboto, sans-serif;
+  --font-meta-mono: "Helvetica Neue", var(--font-inter), Inter, Roboto, sans-serif;
+  --font-badge-mono: "Helvetica Neue", var(--font-inter), Inter, Roboto, sans-serif;
+  --font-display: NType82Headline, NType82, var(--font-space-grotesk), "Space Grotesk", sans-serif;
+  --font-serif: var(--font-newsreader), Newsreader, serif;
+  --font-sans: "Helvetica Neue", var(--font-inter), Inter, Roboto, sans-serif;
+  --font-mono: "Helvetica Neue", var(--font-inter), Inter, Roboto, sans-serif;
+  --font-ndot: NDot57, monospace;
+  --font-ntype: NType82, var(--font-inter), sans-serif;
+  --font-ntype-headline: NType82Headline, NType82, var(--font-space-grotesk), sans-serif;
+
+  --text-headline-xl: 48px;
+  --text-headline-xl--line-height: 56px;
+  --text-headline-xl--letter-spacing: -0.02em;
+  --text-headline-xl--font-weight: 400;
+
+  --text-headline-xl-mobile: 32px;
+  --text-headline-xl-mobile--line-height: 40px;
+  --text-headline-xl-mobile--letter-spacing: -0.02em;
+  --text-headline-xl-mobile--font-weight: 400;
+
+  --text-headline-lg: 36px;
+  --text-headline-lg--line-height: 44px;
+  --text-headline-lg--letter-spacing: -0.02em;
+  --text-headline-lg--font-weight: 400;
+
+  --text-display-serif: 26px;
+  --text-display-serif--line-height: 34px;
+  --text-display-serif--letter-spacing: -0.01em;
+  --text-display-serif--font-weight: 400;
+
+  --text-section-label: 11px;
+  --text-section-label--line-height: 16px;
+  --text-section-label--letter-spacing: 0.12em;
+  --text-section-label--font-weight: 500;
+
+  --text-body-lg: 17px;
+  --text-body-lg--line-height: 24px;
+  --text-body-lg--font-weight: 400;
+
+  --text-body-md: 15px;
+  --text-body-md--line-height: 22px;
+  --text-body-md--font-weight: 400;
+
+  --text-body-sm: 13px;
+  --text-body-sm--line-height: 18px;
+  --text-body-sm--font-weight: 400;
+
+  --text-label-btn: 14px;
+  --text-label-btn--line-height: 18px;
+  --text-label-btn--font-weight: 500;
+
+  --text-meta-mono: 12px;
+  --text-meta-mono--line-height: 16px;
+  --text-meta-mono--letter-spacing: 0.01em;
+  --text-meta-mono--font-weight: 500;
+
+  --text-badge-mono: 10px;
+  --text-badge-mono--line-height: 12px;
+  --text-badge-mono--font-weight: 700;
+}
 
 @font-face {
   font-family: 'NDot57';
@@ -21,6 +148,22 @@
 @font-face {
   font-family: 'NDot';
   src: url('/fonts/ndot.otf') format('opentype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'NType82';
+  src: url('/fonts/NType82-Regular.otf') format('opentype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'NType82Headline';
+  src: url('/fonts/NType82-Headline.otf') format('opentype');
   font-weight: 400;
   font-style: normal;
   font-display: swap;
@@ -103,6 +246,29 @@
 
 .animate-essential-in {
   animation: essentialPopIn 180ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes essentialViewEnter {
+  0% {
+    opacity: 0;
+    transform: translateY(6px) scale(0.99);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-view-enter {
+  animation: essentialViewEnter 220ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-essential-in,
+  .animate-view-enter {
+    animation: none;
+  }
 }
 
 /* Tactile keyboard focus ring respecting border-radius without outer idle chrome */
