@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useSync } from '@/components/SyncProvider';
+import { SelectMenu } from '@/components/SelectMenu';
 import { formatShortDate, getCardSourceBadge } from '@/lib/formatters';
 import { useScrollLock } from '@/lib/useScrollLock';
 
@@ -14,11 +15,40 @@ interface SearchOverlayProps {
 const RECENT_SEARCH_KEY = 'essential_search_recent';
 
 export function SearchOverlay({ open, onClose, onOpenNote }: SearchOverlayProps) {
-  const { cards } = useSync();
+  const { cards, collections } = useSync();
   const inputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
-  const [recentSearches, setRecentSearches] = useState<string[]>([]);
+  const [recentSearches, setRecentSearches] = useState<string[]>(() => {
+    if (typeof window === 'undefined') return [];
+    try {
+      const raw = window.localStorage.getItem(RECENT_SEARCH_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed.slice(0, 6);
+      }
+    } catch {
+      // ignore
+    }
+    return [];
+  });
+  const [scopeFilter, setScopeFilter] = useState<'ALL' | 'HAS_TASKS' | 'HAS_LOCATION'>('ALL');
+  const [collectionFilterId, setCollectionFilterId] = useState<string>('');
+  const [prevOpen, setPrevOpen] = useState(false);
+  const [prevQuery, setPrevQuery] = useState(query);
+
+  if (open && !prevOpen) {
+    setPrevOpen(true);
+    setScopeFilter('ALL');
+    setCollectionFilterId('');
+  } else if (!open && prevOpen) {
+    setPrevOpen(false);
+  }
+
+  if (query !== prevQuery) {
+    setPrevQuery(query);
+    setSelectedIndex(0);
+  }
 
   useScrollLock(open);
 
@@ -29,16 +59,8 @@ export function SearchOverlay({ open, onClose, onOpenNote }: SearchOverlayProps)
 
   useEffect(() => {
     if (!open) return;
-    try {
-      const raw = window.localStorage.getItem(RECENT_SEARCH_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) setRecentSearches(parsed.slice(0, 6));
-      }
-    } catch {
-      // ignore
-    }
-    window.setTimeout(() => inputRef.current?.focus(), 30);
+    const id = window.setTimeout(() => inputRef.current?.focus(), 30);
+    return () => window.clearTimeout(id);
   }, [open]);
 
   const suggestedTopics = useMemo(() => {
@@ -57,12 +79,41 @@ export function SearchOverlay({ open, onClose, onOpenNote }: SearchOverlayProps)
     return [...topTags, 'Images', 'Voice', 'Links', 'Tasks'].slice(0, 8);
   }, [activeCards]);
 
+  const hasActiveFilter = scopeFilter !== 'ALL' || Boolean(collectionFilterId);
+
   const results = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return [];
+    if (!q && !hasActiveFilter) return [];
 
     return activeCards
+      .filter((card) => {
+        if (scopeFilter === 'HAS_TASKS' && (!card.events || card.events.length === 0)) {
+          return false;
+        }
+        if (scopeFilter === 'HAS_LOCATION' && (!card.locations || card.locations.length === 0)) {
+          return false;
+        }
+        if (collectionFilterId) {
+          const matchesCol =
+            card.collectionId === collectionFilterId ||
+            card.collectionIds?.includes(collectionFilterId);
+          if (!matchesCol) return false;
+        }
+        return true;
+      })
       .map((card) => {
+        if (!q) {
+          return {
+            card,
+            matchedIn:
+              scopeFilter === 'HAS_LOCATION'
+                ? 'Location'
+                : scopeFilter === 'HAS_TASKS'
+                  ? 'Tasks'
+                  : 'Collection',
+          };
+        }
+
         const cleanTag = q.startsWith('#') ? q.slice(1) : q;
         let matchedIn = '';
 
@@ -77,17 +128,19 @@ export function SearchOverlay({ open, onClose, onOpenNote }: SearchOverlayProps)
         else if (card.audio?.transcript?.toLowerCase().includes(q)) matchedIn = 'Transcript';
         else if (card.tags?.some((t) => t.toLowerCase().includes(cleanTag))) matchedIn = 'Tag';
         else if (card.events?.some((e) => e.title.toLowerCase().includes(q))) matchedIn = 'Task';
-        else if (card.collectionName?.toLowerCase().includes(q)) matchedIn = 'Collection';
+        else if (card.locations?.some((l) => l.locationName.toLowerCase().includes(q)))
+          matchedIn = 'Location';
+        else if (
+          card.collectionName?.toLowerCase().includes(q) ||
+          card.collectionNames?.some((n) => n.toLowerCase().includes(q))
+        )
+          matchedIn = 'Collection';
         else if (card.link?.url?.toLowerCase().includes(q)) matchedIn = 'URL';
 
         return matchedIn ? { card, matchedIn } : null;
       })
       .filter((x): x is { card: (typeof activeCards)[number]; matchedIn: string } => Boolean(x));
-  }, [activeCards, query]);
-
-  useEffect(() => {
-    setSelectedIndex(0);
-  }, [query]);
+  }, [activeCards, collectionFilterId, hasActiveFilter, query, scopeFilter]);
 
   const recordSearch = (term: string) => {
     const clean = term.trim();
@@ -168,7 +221,7 @@ export function SearchOverlay({ open, onClose, onOpenNote }: SearchOverlayProps)
               placeholder="Search notes, voice transcripts, tags, links..."
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              className="essential-focus h-[52px] w-full rounded-full bg-surface-card pl-12 pr-24 font-body-md text-base text-text-primary placeholder-text-tertiary sm:text-body-md"
+              className="essential-focus h-[52px] w-full rounded-full bg-surface-card pl-12 pr-12 font-body-md text-base text-text-primary placeholder-text-tertiary sm:text-body-md"
             />
             {query && (
               <button
@@ -178,25 +231,65 @@ export function SearchOverlay({ open, onClose, onOpenNote }: SearchOverlayProps)
                   setQuery('');
                   inputRef.current?.focus();
                 }}
-                className="essential-focus absolute right-14 rounded-full p-1.5 text-text-secondary hover:text-text-primary"
+                className="essential-focus absolute right-3.5 rounded-full p-1.5 text-text-secondary hover:text-text-primary"
               >
                 <span className="material-symbols-outlined text-[18px]">close</span>
               </button>
             )}
-            <span className="pointer-events-none absolute right-4 rounded-full bg-surface-subtle px-2.5 py-1 font-meta-mono text-badge-mono text-text-secondary">
-              ESC
-            </span>
           </div>
         </div>
 
+        {/* Search Filters (Has Tasks, Has Location, By Collection) */}
+        <div className="mt-4 flex flex-wrap items-center gap-space-sm">
+          {(
+            [
+              { key: 'ALL', label: 'All captures', icon: 'apps' },
+              { key: 'HAS_TASKS', label: 'Has Tasks', icon: 'check_box' },
+              { key: 'HAS_LOCATION', label: 'Has Location', icon: 'location_on' },
+            ] as const
+          ).map((chip) => {
+            const active = scopeFilter === chip.key;
+            return (
+              <button
+                key={chip.key}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setScopeFilter(chip.key)}
+                className={`essential-focus inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 font-label-btn text-xs transition-colors ${
+                  active
+                    ? 'bg-text-primary text-on-primary'
+                    : 'bg-surface-card text-text-secondary hover:bg-surface-subtle hover:text-text-primary'
+                }`}
+              >
+                <span className="material-symbols-outlined text-[15px]">{chip.icon}</span>
+                <span>{chip.label}</span>
+              </button>
+            );
+          })}
+
+          {collections.length > 0 && (
+            <SelectMenu
+              ariaLabel="Filter search by collection"
+              value={collectionFilterId}
+              onChange={setCollectionFilterId}
+              variant="card"
+              size="sm"
+              options={[
+                { value: '', label: 'All collections' },
+                ...collections.map((col) => ({
+                  value: col.collectionId,
+                  label: col.name,
+                })),
+              ]}
+            />
+          )}
+        </div>
+
         {/* Suggested Topics */}
-        <div className="mt-8">
+        <div className="mt-6">
           <div className="mb-3 flex items-center justify-between">
             <span className="font-section-label text-section-label uppercase text-text-secondary">
               SUGGESTED TOPICS
-            </span>
-            <span className="material-symbols-outlined text-[18px] text-text-secondary">
-              chevron_right
             </span>
           </div>
           <div className="flex flex-wrap gap-space-sm">
@@ -214,7 +307,7 @@ export function SearchOverlay({ open, onClose, onOpenNote }: SearchOverlayProps)
         </div>
 
         {/* Instant Matches or Recent Searches */}
-        {query.trim() ? (
+        {query.trim() || hasActiveFilter ? (
           <div className="mt-8">
             <div className="mb-3 flex items-center justify-between font-section-label text-section-label uppercase text-text-secondary">
               <span>INSTANT MATCHES</span>
@@ -223,7 +316,7 @@ export function SearchOverlay({ open, onClose, onOpenNote }: SearchOverlayProps)
 
             {results.length === 0 ? (
               <div className="rounded-[28px] bg-surface-card p-space-lg text-center font-body-md text-body-md text-text-secondary">
-                No captures match &ldquo;{query}&rdquo;.
+                No captures match your current search filters.
               </div>
             ) : (
               <div className="grid grid-cols-1 gap-space-md sm:grid-cols-2">

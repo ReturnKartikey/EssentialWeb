@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { useSync } from '@/components/SyncProvider';
+import { resolveUserDisplayName } from '@/lib/formatters';
 
 interface PersonalInfoViewProps {
   onBack: () => void;
@@ -10,12 +11,10 @@ interface PersonalInfoViewProps {
 export function PersonalInfoView({ onBack }: PersonalInfoViewProps) {
   const { user, updateProfile } = useSync();
 
-  const [displayName, setDisplayName] = useState(
-    user?.nickName || user?.userName || user?.email?.split('@')[0] || ''
-  );
+  const [displayName, setDisplayName] = useState(resolveUserDisplayName(user, ''));
   const [handle, setHandle] = useState(user?.handle || '');
   const [bio, setBio] = useState(user?.bio || '');
-  const [deviceLabel, setDeviceLabel] = useState(user?.deviceLabel || 'Nothing Phone');
+  const [deviceLabel, setDeviceLabel] = useState(user?.deviceLabel || '');
 
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
@@ -62,8 +61,8 @@ export function PersonalInfoView({ onBack }: PersonalInfoViewProps) {
           <span className="font-ndot text-2xl text-text-primary">{initial}</span>
         </div>
         <div>
-          <p className="font-display-serif text-display-serif text-text-primary">
-            {displayName || 'Nothing User'}
+          <p className="font-ntype text-2xl leading-tight text-text-primary">
+            {displayName || 'User'}
           </p>
           <p className="font-meta-mono text-meta-mono text-text-secondary">{user?.uuid}</p>
         </div>
@@ -112,20 +111,15 @@ export function PersonalInfoView({ onBack }: PersonalInfoViewProps) {
             htmlFor="info-email"
             className="mb-2 block px-2 font-section-label text-section-label uppercase text-text-secondary"
           >
-            Account Email
+            Account Email (Nothing SSO)
           </label>
-          <div className="relative flex items-center">
-            <input
-              id="info-email"
-              type="email"
-              readOnly
-              value={user?.email || ''}
-              className="h-[52px] w-full rounded-full bg-surface-card pl-6 pr-24 font-body-md text-base text-text-secondary sm:text-body-md"
-            />
-            <span className="absolute right-3 rounded-full bg-surface-subtle px-3 py-1 font-meta-mono text-badge-mono text-text-primary">
-              Verified
-            </span>
-          </div>
+          <input
+            id="info-email"
+            type="email"
+            readOnly
+            value={user?.email || ''}
+            className="h-[52px] w-full rounded-full bg-surface-card px-6 font-body-md text-base text-text-secondary sm:text-body-md"
+          />
         </div>
 
         <div>
@@ -141,7 +135,7 @@ export function PersonalInfoView({ onBack }: PersonalInfoViewProps) {
             maxLength={240}
             value={bio}
             onChange={(e) => setBio(e.target.value)}
-            placeholder="Short companion bio stored with your local session..."
+            placeholder="Short companion bio stored with your local web session..."
             className="essential-focus w-full rounded-[24px] bg-surface-card p-space-md font-body-md text-base text-text-primary placeholder-text-tertiary sm:text-body-md"
           />
         </div>
@@ -151,21 +145,27 @@ export function PersonalInfoView({ onBack }: PersonalInfoViewProps) {
             htmlFor="info-device"
             className="mb-2 block px-2 font-section-label text-section-label uppercase text-text-secondary"
           >
-            Paired Device Label
+            Companion Device Label
           </label>
           <input
             id="info-device"
             type="text"
             maxLength={64}
+            placeholder="e.g. Phone (3a) Pro"
             value={deviceLabel}
             onChange={(e) => setDeviceLabel(e.target.value)}
-            className="essential-focus h-[52px] w-full rounded-full bg-surface-card px-6 font-body-md text-base text-text-primary sm:text-body-md"
+            className="essential-focus h-[52px] w-full rounded-full bg-surface-card px-6 font-body-md text-base text-text-primary placeholder-text-tertiary sm:text-body-md"
           />
         </div>
 
-        <div className="flex items-center justify-between pt-4">
+        <p className="px-2 font-body-sm text-body-sm text-text-tertiary">
+          Display preferences customize your local web companion session cookie; core account email
+          and password are managed on account.nothing.tech.
+        </p>
+
+        <div className="flex items-center justify-between pt-2">
           <span className="font-meta-mono text-meta-mono text-text-primary">
-            {savedNotice ? 'Changes saved to session' : ''}
+            {savedNotice ? 'Saved to browser session' : ''}
           </span>
           <button
             type="submit"

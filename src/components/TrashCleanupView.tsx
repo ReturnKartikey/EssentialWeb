@@ -10,14 +10,9 @@ interface TrashCleanupViewProps {
   onBack: () => void;
 }
 
-const RETENTION_KEY = 'essential_trash_retention_days';
-const AUTO_PURGE_KEY = 'essential_trash_auto_purge';
-
 export function TrashCleanupView({ onBack }: TrashCleanupViewProps) {
   const { cards, restoreCards, emptyTrash } = useSync();
 
-  const [retentionDays, setRetentionDays] = useState<string>('30');
-  const [autoPurgeLocalCache, setAutoPurgeLocalCache] = useState(true);
   const [mediaStats, setMediaStats] = useState({ count: 0, totalBytes: 0 });
   const [confirmAction, setConfirmAction] = useState<'empty' | 'restore_all' | null>(null);
   const [busy, setBusy] = useState(false);
@@ -28,29 +23,8 @@ export function TrashCleanupView({ onBack }: TrashCleanupViewProps) {
   );
 
   useEffect(() => {
-    try {
-      const saved = window.localStorage.getItem(RETENTION_KEY);
-      if (saved) setRetentionDays(saved);
-      const ap = window.localStorage.getItem(AUTO_PURGE_KEY);
-      if (ap !== null) setAutoPurgeLocalCache(ap === 'true');
-    } catch {}
     void getMediaCacheStats().then(setMediaStats);
   }, []);
-
-  const updateRetention = (val: string) => {
-    setRetentionDays(val);
-    try {
-      window.localStorage.setItem(RETENTION_KEY, val);
-    } catch {}
-  };
-
-  const toggleAutoPurge = () => {
-    const next = !autoPurgeLocalCache;
-    setAutoPurgeLocalCache(next);
-    try {
-      window.localStorage.setItem(AUTO_PURGE_KEY, String(next));
-    } catch {}
-  };
 
   return (
     <section className="mx-auto w-full max-w-[840px] px-6 pb-32 pt-space-lg">
@@ -68,77 +42,22 @@ export function TrashCleanupView({ onBack }: TrashCleanupViewProps) {
             Trash & Cleanup
           </h1>
           <p className="mt-1 font-body-sm text-body-sm text-text-secondary">
-            Configure local media cache retention and batch bin recovery.
+            Manage offline IndexedDB media cache and batch bin recovery. Nothing Cloud controls
+            server-side bin expiration automatically.
           </p>
         </div>
       </div>
 
-      <div className="mb-space-md rounded-[28px] bg-surface-card p-space-lg">
-        <p className="font-section-label text-section-label uppercase text-text-secondary">
-          DISPLAY RETENTION WINDOW
-        </p>
-        <p className="mt-2 font-body-sm text-body-sm text-text-secondary">
-          Nothing Cloud controls server-side restore expiration; choose how remaining days badges
-          appear in the web companion.
-        </p>
-
-        <div className="mt-4 grid grid-cols-2 gap-space-sm sm:grid-cols-4">
-          {[
-            ['15', '15 days'],
-            ['30', '30 days'],
-            ['60', '60 days'],
-            ['0', 'Never auto-tag'],
-          ].map(([val, label]) => (
-            <button
-              key={val}
-              type="button"
-              onClick={() => updateRetention(val)}
-              className={`essential-focus h-10 rounded-full font-label-btn text-xs transition-colors ${
-                retentionDays === val
-                  ? 'bg-text-primary text-on-primary'
-                  : 'bg-surface-subtle text-text-primary hover:bg-surface-container-highest'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      </div>
-
       <div className="mb-space-lg overflow-hidden rounded-[28px] bg-surface-card divide-y divide-surface-subtle">
-        <div className="flex items-center justify-between gap-4 px-space-lg py-4">
-          <div>
-            <p className="font-body-md text-body-md font-medium text-text-primary">
-              Purge cached media on permanent delete
-            </p>
-            <p className="mt-0.5 font-body-sm text-body-sm text-text-secondary">
-              Immediately removes offline image and audio blobs from IndexedDB.
-            </p>
-          </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={autoPurgeLocalCache}
-            aria-label="Toggle automatic offline media cleanup"
-            onClick={toggleAutoPurge}
-            className={`essential-focus relative h-7 w-12 shrink-0 rounded-full transition-colors ${
-              autoPurgeLocalCache ? 'bg-text-primary' : 'bg-surface-subtle'
-            }`}
-          >
-            <span
-              className={`absolute top-[3px] h-[22px] w-[22px] rounded-full transition-transform ${
-                autoPurgeLocalCache ? 'left-[23px] bg-canvas' : 'left-[3px] bg-text-secondary'
-              }`}
-            />
-          </button>
-        </div>
-
         <div className="flex flex-wrap items-center justify-between gap-4 px-space-lg py-4">
           <div>
             <p className="font-body-md text-body-md font-medium text-text-primary">
               Offline media blob cache
             </p>
-            <p className="mt-0.5 font-meta-mono text-meta-mono text-text-secondary tabular-nums">
+            <p className="mt-0.5 font-body-sm text-body-sm text-text-secondary">
+              Permanent deletion always purges offline image and audio blobs from IndexedDB.
+            </p>
+            <p className="mt-1 font-meta-mono text-meta-mono text-text-secondary tabular-nums">
               {mediaStats.count} cached assets · {formatBytesCompact(mediaStats.totalBytes)}
             </p>
           </div>

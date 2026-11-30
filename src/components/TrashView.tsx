@@ -31,15 +31,9 @@ export function TrashView({
     [cards]
   );
 
-  const getDaysRemaining = (updateTime?: number) => {
-    const retentionRaw =
-      typeof window !== 'undefined'
-        ? window.localStorage.getItem('essential_trash_retention_days')
-        : null;
-    const daysTotal = retentionRaw === '0' ? null : Number(retentionRaw) || 30;
-    if (!daysTotal) return 'MANUAL';
-    const elapsedDays = Math.floor((Date.now() - (updateTime || Date.now())) / 86_400_000);
-    return `${Math.max(1, daysTotal - elapsedDays)}D LEFT`;
+  const formatTrashedTag = (card: (typeof trashedCards)[number]) => {
+    const label = formatShortDate(card.updateTime || card.createTime);
+    return label ? `TRASHED · ${label}` : 'IN TRASH';
   };
 
   return (
@@ -116,7 +110,7 @@ export function TrashView({
               <div>
                 <div className="mb-3 flex items-center justify-between font-meta-mono text-badge-mono text-text-secondary tabular-nums">
                   <span className="rounded-full bg-surface-subtle px-2.5 py-1 text-text-primary">
-                    {getDaysRemaining(card.updateTime)}
+                    {formatTrashedTag(card)}
                   </span>
                   <span>{formatShortDate(card.createTime)}</span>
                 </div>
