@@ -44,7 +44,8 @@ export function getSafeExternalUrl(rawUrl: string | null | undefined): string | 
   if (!rawUrl || typeof rawUrl !== 'string') return undefined;
   const trimmed = rawUrl.trim();
   if (!trimmed) return undefined;
-  const candidate = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  const hasExplicitScheme = /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed);
+  const candidate = hasExplicitScheme ? trimmed : `https://${trimmed}`;
   if (!isSafeHttpUrl(candidate)) return undefined;
   return candidate;
 }
@@ -160,7 +161,8 @@ export function validateExternalPreviewUrl(
   }
 
   const trimmed = rawUrl.trim();
-  const normalized = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  const hasExplicitScheme = /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed);
+  const normalized = hasExplicitScheme ? trimmed : `https://${trimmed}`;
 
   let parsed: URL;
   try {
