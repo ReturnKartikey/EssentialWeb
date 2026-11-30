@@ -72,14 +72,16 @@ function EyeIcon({ visible }: { visible: boolean }) {
 function LoginFormContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const incomingToken = searchParams.get('token');
+  const incomingRefresh = searchParams.get('refresh');
 
-  const [mode, setMode] = useState<LoginMode>('email');
+  const [mode, setMode] = useState<LoginMode>(() => (incomingToken ? 'token' : 'email'));
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
 
-  const [token, setToken] = useState('');
-  const [refreshToken, setRefreshToken] = useState('');
+  const [token, setToken] = useState(() => incomingToken ?? '');
+  const [refreshToken, setRefreshToken] = useState(() => incomingRefresh ?? '');
 
   const [otpSessionId, setOtpSessionId] = useState<string | null>(null);
   const [maskedEmail, setMaskedEmail] = useState('');
@@ -91,16 +93,6 @@ function LoginFormContent() {
   const [error, setError] = useState<string | null>(null);
 
   const isExpiredRedirect = searchParams.get('expired') === '1';
-
-  useEffect(() => {
-    const incomingToken = searchParams.get('token');
-    const incomingRefresh = searchParams.get('refresh');
-    if (incomingToken) {
-      setMode('token');
-      setToken(incomingToken);
-      if (incomingRefresh) setRefreshToken(incomingRefresh);
-    }
-  }, [searchParams]);
 
   useEffect(() => {
     if (resendCooldown <= 0) return;

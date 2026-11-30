@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { SyncProvider, useSync } from '@/components/SyncProvider';
 import { WorkspaceHeader } from '@/components/WorkspaceHeader';
 import { FloatingDock } from '@/components/FloatingDock';
@@ -16,23 +16,16 @@ import { ProfileView } from '@/components/ProfileView';
 import { PersonalInfoView } from '@/components/PersonalInfoView';
 import { SettingsView } from '@/components/SettingsView';
 import { LanguagePickerView } from '@/components/LanguagePickerView';
+import { EssentialWebPrivacyView } from '@/components/EssentialWebPrivacyView';
 import { CreateNoteModal } from '@/components/CreateNoteModal';
 import { CreateTaskModal } from '@/components/CreateTaskModal';
 import { AddToCollectionSheet } from '@/components/AddToCollectionSheet';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
-
-type ActiveView =
-  | { type: 'library' }
-  | { type: 'for_you' }
-  | { type: 'events' }
-  | { type: 'collection'; collectionId: string }
-  | { type: 'note'; cardId: string; returnTo?: ActiveView }
-  | { type: 'trash' }
-  | { type: 'trash_cleanup' }
-  | { type: 'profile' }
-  | { type: 'personal_info' }
-  | { type: 'settings' }
-  | { type: 'language' };
+import {
+  parseWorkspaceUrl,
+  serializeWorkspaceView,
+  type ActiveView,
+} from '@/lib/workspace-url';
 
 const FILTERS_STORAGE_KEY = 'essential_library_filters_enabled';
 
@@ -102,6 +95,53 @@ function EssentialWorkspace() {
     });
   };
 
+  // Synchronize initial view from URL query parameters and handle browser Back/Forward
+  useEffect(() => {
+    let active = true;
+    const initial = parseWorkspaceUrl(window.location.search);
+    const normalized = serializeWorkspaceView(initial);
+    const currentUrl = `${window.location.pathname}${window.location.search}`;
+    if (normalized !== currentUrl) {
+      window.history.replaceState({ essentialView: initial }, '', normalized);
+    }
+    queueMicrotask(() => {
+      if (active) setView(initial);
+    });
+
+    const onPopState = () => {
+      const parsed = parseWorkspaceUrl(window.location.search);
+      setView(parsed);
+      setSelectionMode(false);
+      setSelectedIds(new Set());
+      setSearchOpen(false);
+    };
+
+    window.addEventListener('popstate', onPopState);
+    return () => {
+      active = false;
+      window.removeEventListener('popstate', onPopState);
+    };
+  }, []);
+
+  const navigateTo = useCallback((nextView: ActiveView, replace = false) => {
+    setView(nextView);
+    if (nextView.type !== 'library') {
+      setSelectionMode(false);
+      setSelectedIds(new Set());
+    }
+    if (typeof window !== 'undefined') {
+      const nextUrl = serializeWorkspaceView(nextView);
+      const currentUrl = `${window.location.pathname}${window.location.search}`;
+      if (nextUrl !== currentUrl) {
+        if (replace) {
+          window.history.replaceState({ essentialView: nextView }, '', nextUrl);
+        } else {
+          window.history.pushState({ essentialView: nextView }, '', nextUrl);
+        }
+      }
+    }
+  }, []);
+
   // Global keyboard shortcuts (⌘K / / -> Search, N -> New Capture, T -> New Task)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -146,7 +186,7 @@ function EssentialWorkspace() {
   }
 
   const openNote = (cardId: string) => {
-    setView({ type: 'note', cardId, returnTo: view });
+    navigateTo({ type: 'note', cardId, returnTo: view });
   };
 
   const toggleSelectCard = (cardId: string) => {
@@ -160,14 +200,19 @@ function EssentialWorkspace() {
 
   const dockTab =
     view.type === 'for_you' ? 'for_you' : view.type === 'library' ? 'library' : 'other';
+  const showPrimaryChrome = view.type === 'library' || view.type === 'for_you';
+  const viewTransitionKey =
+    view.type === 'note'
+      ? `note:${view.cardId}`
+      : view.type === 'collection'
+        ? `collection:${view.collectionId}`
+        : view.type;
 
   return (
     <div className="min-h-screen bg-canvas text-ink-primary">
       <WorkspaceHeader
+        showPrimaryActions={showPrimaryChrome}
         onOpenCapture={() => setCaptureOpen(true)}
-        onOpenTask={() => setTaskModalState({ open: true, defaultIsEvent: false })}
-        onOpenTrash={() => setView({ type: 'trash' })}
-        onOpenSettings={() => setView({ type: 'settings' })}
         onOpenNote={openNote}
         showSelectionToggle={view.type === 'library'}
         selectionMode={selectionMode}
@@ -178,7 +223,8 @@ function EssentialWorkspace() {
       />
 
       <main>
-        {view.type === 'library' && (
+        <div key={viewTransitionKey} className="animate-view-enter">
+          {view.type === 'library' && (
           <LibraryView
             filtersEnabled={filtersEnabled}
             selectionMode={selectionMode}
@@ -188,9 +234,8 @@ function EssentialWorkspace() {
               setSelectedIds(new Set());
               setSelectionMode(false);
             }}
-            onSelectAll={(ids) => setSelectedIds(new Set(ids))}
             onOpenNote={openNote}
-            onOpenCollection={(collectionId) => setView({ type: 'collection', collectionId })}
+            onOpenCollection={(collectionId) => navigateTo({ type: 'collection', collectionId })}
             onOpenAddToCollection={(cardIds) =>
               setCollectionSheetState({ open: true, cardIds, targetCollectionId: null })
             }
@@ -202,15 +247,15 @@ function EssentialWorkspace() {
         {view.type === 'for_you' && (
           <ForYouView
             onOpenNote={openNote}
-            onOpenEvents={() => setView({ type: 'events' })}
+            onOpenEvents={() => navigateTo({ type: 'events' })}
             onOpenCreateTask={() => setTaskModalState({ open: true, defaultIsEvent: false })}
-            onOpenCollection={(collectionId) => setView({ type: 'collection', collectionId })}
+            onOpenCollection={(collectionId) => navigateTo({ type: 'collection', collectionId })}
           />
         )}
 
         {view.type === 'events' && (
           <EventsView
-            onBack={() => setView({ type: 'for_you' })}
+            onBack={() => navigateTo({ type: 'for_you' })}
             onOpenNote={openNote}
             onCreateEvent={() => setTaskModalState({ open: true, defaultIsEvent: true })}
           />
@@ -219,7 +264,7 @@ function EssentialWorkspace() {
         {view.type === 'collection' && (
           <CollectionDetailView
             collectionId={view.collectionId}
-            onBack={() => setView({ type: 'library' })}
+            onBack={() => navigateTo({ type: 'library' })}
             onOpenNote={openNote}
             onOpenAddItemsModal={() =>
               setCollectionSheetState({
@@ -234,8 +279,8 @@ function EssentialWorkspace() {
         {view.type === 'note' && (
           <NoteDetailView
             cardId={view.cardId}
-            onBack={() => setView(view.returnTo || { type: 'library' })}
-            onOpenCollection={(collectionId) => setView({ type: 'collection', collectionId })}
+            onBack={() => navigateTo(view.returnTo || { type: 'library' })}
+            onOpenCollection={(collectionId) => navigateTo({ type: 'collection', collectionId })}
             onOpenAddToCollection={(cid) =>
               setCollectionSheetState({
                 open: true,
@@ -248,53 +293,60 @@ function EssentialWorkspace() {
 
         {view.type === 'trash' && (
           <TrashView
-            onBack={() => setView({ type: 'library' })}
-            onOpenCleanupSettings={() => setView({ type: 'trash_cleanup' })}
+            onBack={() => navigateTo({ type: 'profile' })}
+            onOpenCleanupSettings={() => navigateTo({ type: 'trash_cleanup' })}
             onOpenCapture={() => setCaptureOpen(true)}
           />
         )}
 
         {view.type === 'trash_cleanup' && (
-          <TrashCleanupView onBack={() => setView({ type: 'trash' })} />
+          <TrashCleanupView onBack={() => navigateTo({ type: 'trash' })} />
         )}
 
         {view.type === 'profile' && (
           <ProfileView
-            onBack={() => setView({ type: 'library' })}
-            onOpenPersonalInfo={() => setView({ type: 'personal_info' })}
-            onOpenSettings={() => setView({ type: 'settings' })}
+            onBack={() => navigateTo({ type: 'library' })}
+            onOpenPersonalInfo={() => navigateTo({ type: 'personal_info' })}
+            onOpenSettings={() => navigateTo({ type: 'settings' })}
+            onOpenTrash={() => navigateTo({ type: 'trash' })}
+            onOpenEssentialPrivacy={() => navigateTo({ type: 'essential_privacy' })}
           />
         )}
 
+        {view.type === 'essential_privacy' && (
+          <EssentialWebPrivacyView onBack={() => navigateTo({ type: 'profile' })} />
+        )}
+
         {view.type === 'personal_info' && (
-          <PersonalInfoView onBack={() => setView({ type: 'profile' })} />
+          <PersonalInfoView onBack={() => navigateTo({ type: 'profile' })} />
         )}
 
         {view.type === 'settings' && (
           <SettingsView
             filtersEnabled={filtersEnabled}
             onToggleFilters={toggleFilters}
-            onBack={() => setView({ type: 'library' })}
-            onOpenProfile={() => setView({ type: 'profile' })}
-            onOpenLanguagePicker={() => setView({ type: 'language' })}
-            onOpenTrash={() => setView({ type: 'trash' })}
-            onOpenEvents={() => setView({ type: 'events' })}
-            onOpenTasks={() => setView({ type: 'for_you' })}
+            onBack={() => navigateTo({ type: 'profile' })}
+            onOpenLanguagePicker={() => navigateTo({ type: 'language' })}
+            onOpenTrash={() => navigateTo({ type: 'trash' })}
+            onOpenEvents={() => navigateTo({ type: 'events' })}
+            onOpenTasks={() => navigateTo({ type: 'for_you' })}
+            onOpenNote={openNote}
           />
         )}
 
         {view.type === 'language' && (
-          <LanguagePickerView onBack={() => setView({ type: 'settings' })} />
+          <LanguagePickerView onBack={() => navigateTo({ type: 'settings' })} />
         )}
+        </div>
       </main>
 
       <FloatingDock
         activeTab={dockTab}
         user={user}
         hasWarningDot={pendingCount > 0 || conflictCards.length > 0 || sessionExpired}
-        onSelectForYou={() => setView({ type: 'for_you' })}
-        onSelectLibrary={() => setView({ type: 'library' })}
-        onOpenProfile={() => setView({ type: 'profile' })}
+        onSelectForYou={() => navigateTo({ type: 'for_you' })}
+        onSelectLibrary={() => navigateTo({ type: 'library' })}
+        onOpenProfile={() => navigateTo({ type: 'profile' })}
         onOpenSearch={() => setSearchOpen(true)}
       />
 
