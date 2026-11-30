@@ -25,6 +25,7 @@ describe('Security Utilities — XSS, SSRF & CSRF', () => {
     assert.equal(getSafeExternalUrl('nothing.tech/essential'), 'https://nothing.tech/essential');
     assert.equal(getSafeExternalUrl('https://nothing.community'), 'https://nothing.community');
     assert.equal(getSafeExternalUrl('javascript:void(0)'), undefined);
+    assert.equal(getSafeExternalUrl('file:///etc/passwd'), undefined);
   });
 
   test('validateProxyTarget strictly enforces HTTPS + allowlisted Nothing/Firebase hosts', () => {
@@ -63,6 +64,8 @@ describe('Security Utilities — XSS, SSRF & CSRF', () => {
     assert.equal(validateExternalPreviewUrl('http://[::1]/secret').ok, false);
     assert.equal(validateExternalPreviewUrl('http://[::ffff:127.0.0.1]/').ok, false);
     assert.equal(validateExternalPreviewUrl('http://router.local/').ok, false);
+    assert.equal(validateExternalPreviewUrl('file:///etc/passwd').ok, false);
+    assert.equal(validateExternalPreviewUrl('javascript:alert(1)').ok, false);
   });
 
   test('verifySameOrigin rejects cross-site origins and mismatched sec-fetch-site', () => {

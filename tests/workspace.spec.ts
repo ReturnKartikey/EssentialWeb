@@ -1,0 +1,153 @@
+import { test, expect } from '@playwright/test';
+
+function createTinyWavBuffer(durationSec = 1, sampleRate = 8000): Buffer {
+  const numSamples = durationSec * sampleRate;
+  const dataSize = numSamples * 2;
+  const buffer = Buffer.alloc(44 + dataSize);
+
+  buffer.write('RIFF', 0);
+  buffer.writeUInt32LE(36 + dataSize, 4);
+  buffer.write('WAVE', 8);
+  buffer.write('fmt ', 12);
+  buffer.writeUInt32LE(16, 16); // PCM chunk size
+  buffer.writeUInt16LE(1, 20); // PCM format
+  buffer.writeUInt16LE(1, 22); // mono
+  buffer.writeUInt32LE(sampleRate, 24);
+  buffer.writeUInt32LE(sampleRate * 2, 28);
+  buffer.writeUInt16LE(2, 32);
+  buffer.writeUInt16LE(16, 34);
+  buffer.write('data', 36);
+  buffer.writeUInt32LE(dataSize, 40);
+
+  for (let i = 0; i < numSamples; i++) {
+    const sample = Math.round(Math.sin((2 * Math.PI * 440 * i) / sampleRate) * 16000);
+    buffer.writeInt16LE(sample, 44 + i * 2);
+  }
+  return buffer;
+}
+
+test.describe('Essential Space Workspace E2E Flows', () => {
+  test('Demo sign-in, decluttered chrome, deep-link URLs + Back/Forward, optimistic capture, real audio waveform, and Sync Queue inspector', async ({
+    page,
+  }) => {
+    const consoleErrors: string[] = [];
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') consoleErrors.push(msg.text());
+    });
+
+    // 1. Unauthenticated access redirects to /login; click Try demo mode
+    await page.goto('/');
+    await expect(page).toHaveURL(/\/login/);
+    await page.getByRole('button', { name: /Try demo mode/i }).click();
+
+    await expect(page.getByRole('heading', { name: 'COLLECTIONS' })).toBeVisible();
+    await expect(page.getByText('Trips & Goa').first()).toBeVisible();
+    await expect(page).toHaveURL(/\/$/);
+
+    // 2. Verify decluttered top chrome on Library: + Capture & Select present, no permanent Sync/Trash/Settings pills
+    const topCaptureBtn = page.getByRole('banner').getByRole('button', { name: /Capture/i });
+    await expect(topCaptureBtn).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Select' })).toBeVisible();
+    await expect(page.getByTitle('Synchronize with Nothing Cloud now')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Open Settings' })).toHaveCount(0);
+
+    // 3. Switch via FloatingDock to For You -> URL updates to ?view=for_you
+    await page.getByRole('button', { name: 'For you' }).click();
+    await expect(page).toHaveURL(/\?view=for_you/);
+    await expect(page.getByText(/You have \d+ events?/i)).toBeVisible();
+
+    // 4. Open Profile -> verify Settings, Trash, and Cloud Sync live inside Profile
+    await page.getByRole('button', { name: 'Profile' }).click();
+    await expect(page).toHaveURL(/\?view=profile/);
+    await expect(page.getByText('Cloud sync')).toBeVisible();
+    await expect(page.getByRole('button', { name: /Trash & cleanup/i })).toBeVisible();
+
+    // 5. Open Settings & check Pending Sync Queue + Part 2 Export/Reminders + Audio Cache
+    await page.getByRole('button', { name: /Settings & sync queue/i }).click();
+    await expect(page).toHaveURL(/\?view=settings/);
+    await expect(page.getByText('PENDING SYNC QUEUE')).toBeVisible();
+    await expect(page.getByText(/All local changes are synchronized/i)).toBeVisible();
+    await expect(page.getByText('EXPORT & REMINDERS')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Markdown (.md)' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'JSON (.json)' })).toBeVisible();
+    await page.getByRole('button', { name: /Cache & analyze audio/i }).click();
+    await expect(page.getByText(/Done · \d+ waveforms/i)).toBeVisible();
+
+    // 6. Browser Back -> Profile -> browser Back -> For You -> Events .ics check
+    await page.goBack();
+    await expect(page).toHaveURL(/\?view=profile/);
+    await page.goBack();
+    await expect(page).toHaveURL(/\?view=for_you/);
+    await page.getByRole('button', { name: 'View all events' }).click();
+    await expect(page).toHaveURL(/\?view=events/);
+    await expect(page.getByRole('button', { name: /Add to Calendar \(\.ics\)/i })).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(/\?view=for_you/);
+
+    // 7. Search filters (Has Location) match Home Festival
+    await page.getByRole('button', { name: 'Search' }).click();
+    const searchDialog = page.getByRole('dialog', { name: 'Global Search' });
+    await searchDialog.getByRole('button', { name: 'Has Location' }).click();
+    await expect(searchDialog.getByText('Home Festival')).toBeVisible();
+    await searchDialog.getByRole('button', { name: 'Close search' }).click();
+
+    // Return to Library
+    await page.getByRole('button', { name: 'Library' }).click();
+    await expect(page).toHaveURL(/\/$/);
+
+    // 8. Collection color customization inside Trips & Goa
+    await page.getByText('Trips & Goa').first().click();
+    await expect(page).toHaveURL(/\?view=collection&id=/);
+    await page.getByRole('button', { name: 'Appearance' }).click();
+    await page.getByRole('button', { name: 'Set collection color Nothing Red' }).click();
+    await page.getByRole('button', { name: 'Back to collections' }).click();
+    await expect(page).toHaveURL(/\/$/);
+
+    // 9. Rich AI Insights (MAIN THEMES) & Export .md / Re-analyze AI in Note Detail
+    await page.getByText('Spatial Grid & Dot-Matrix Semantics').first().click();
+    await expect(page.getByText('MAIN THEMES')).toBeVisible();
+    await expect(page.getByText('Motion Curves')).toBeVisible();
+    await expect(page.getByRole('button', { name: /Re-analyze AI/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Export note as Markdown/i })).toBeVisible();
+    await page.getByRole('button', { name: 'Back to list' }).click();
+
+    // 10. Optimistic Capture closes immediately and appears in Library
+    await topCaptureBtn.click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await page.getByLabel('Title').fill('Playwright Verified Note');
+    await page.getByLabel('Notes / Details').fill('Saved optimistically into Dexie without waiting.');
+    await page.getByRole('button', { name: /^Save$/i }).click();
+
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.getByText('Playwright Verified Note')).toBeVisible();
+
+    // 11. Real Audio Duration & Waveform Peaks on upload + optional context photo -> seekable slider
+    await topCaptureBtn.click();
+    const captureDialog = page.getByRole('dialog');
+    await captureDialog.getByRole('tab', { name: /Voice/i }).click();
+    await expect(captureDialog.getByText(/Attach context photo/i)).toBeVisible();
+    const wavBuf = createTinyWavBuffer(2, 8000); // exact 2-second WAV
+    await captureDialog.locator('input[type="file"][accept="audio/*"]').setInputFiles({
+      name: 'voice-check.wav',
+      mimeType: 'audio/wav',
+      buffer: wavBuf,
+    });
+    await expect(captureDialog.getByText('00:02')).toBeVisible();
+    await captureDialog.getByLabel('Title').fill('Real Audio Waveform Memo');
+    await captureDialog.getByRole('button', { name: /Save & Sync|Queue offline/i }).click();
+
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await page.getByText('Real Audio Waveform Memo').first().click();
+    await expect(page).toHaveURL(/\?view=note&id=/);
+    await expect(page.getByRole('slider', { name: /Seek voice recording waveform/i })).toBeVisible();
+    await expect(page.getByText('00:00 / 00:02')).toBeVisible();
+
+    // Refresh preserves exact deep-linked note view
+    await page.reload();
+    await expect(page).toHaveURL(/\?view=note&id=/);
+    await expect(page.getByRole('heading', { name: 'Real Audio Waveform Memo' })).toBeVisible();
+
+    // Zero console errors across entire flow
+    expect(consoleErrors).toEqual([]);
+  });
+});
