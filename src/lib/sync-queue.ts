@@ -1,4 +1,4 @@
-import type { Card, Collection, NothingUser } from '@/types';
+import type { Card, NothingUser } from '@/types';
 import {
   db,
   getCachedMediaBlob,
@@ -211,6 +211,11 @@ async function executeQueueItem(
         });
         imageGcsKey = uploaded.gcsKey;
         imageUrl = uploaded.downloadUrl;
+        await db.mediaCache.update(cachedImage.key, {
+          pendingUpload: false,
+          remoteUrl: uploaded.downloadUrl,
+          updatedAt: Date.now(),
+        });
       }
 
       const cachedAudio = await getCachedMediaBlob(`${item.entityId}:audio`);
@@ -231,6 +236,11 @@ async function executeQueueItem(
         });
         audioGcsKey = uploaded.gcsKey;
         audioUri = uploaded.downloadUrl;
+        await db.mediaCache.update(cachedAudio.key, {
+          pendingUpload: false,
+          remoteUrl: uploaded.downloadUrl,
+          updatedAt: Date.now(),
+        });
       }
 
       let title = card.title;
@@ -242,50 +252,85 @@ async function executeQueueItem(
       let transcript = card.audio?.transcript;
       let events = card.events;
 
-      // Optional AI analysis on reconnect if requested during offline capture
+      // Asynchronous AI enrichment when requested during optimistic capture or offline queueing
       if (item.payload?.runAiOnSync) {
-        const lang = getSavedAiLanguage();
-        if (audioGcsKey) {
-          const aiRes = await requestAudioAiAnalysis({
-            token,
-            s3FileKey: audioGcsKey,
-            imageS3FileKey: imageGcsKey,
-            audioDurationMs: Math.round((card.audio?.duration || 10) * 1000),
-            userText: card.content || card.title,
-            language: lang,
-          });
-          if (aiRes) {
-            title = aiRes.title || title;
-            summary = aiRes.summary || summary;
-            bulletPoints = aiRes.bulletPoints?.length ? aiRes.bulletPoints : bulletPoints;
-            bulletPointsTitle = aiRes.bulletPointsTitle || bulletPointsTitle;
-            tags = aiRes.tags?.length ? aiRes.tags : tags;
-            transcript = aiRes.transcript || transcript;
-          }
-        } else {
-          const aiRes = await requestNothingAiAnalysis({
-            token,
-            promptType: card.type === 'LINK' ? 'SHARE_SHEET' : imageGcsKey ? 'IMG' : 'TEXT',
-            userText: card.content || card.title,
-            url: card.link?.url,
-            s3FileKey: imageGcsKey,
-            language: lang,
-          });
-          if (aiRes) {
-            title = aiRes.title || title;
-            summary = aiRes.summary || summary;
-            bulletPoints = aiRes.bulletPoints?.length ? aiRes.bulletPoints : bulletPoints;
-            bulletPointsTitle = aiRes.bulletPointsTitle || bulletPointsTitle;
-            infoExtract = aiRes.infoExtract?.length ? aiRes.infoExtract : infoExtract;
-            tags = aiRes.tags?.length ? aiRes.tags : tags;
-            if (!events?.length && aiRes.events?.length) {
-              events = aiRes.events.map((ev) => ({
-                ...ev,
-                eventId: ev.eventId || generateUuid(),
-                cardId: item.entityId,
-              }));
+        try {
+          const lang = getSavedAiLanguage();
+          if (audioGcsKey) {
+            const aiRes = await requestAudioAiAnalysis({
+              token,
+              s3FileKey: audioGcsKey,
+              imageS3FileKey: imageGcsKey,
+              audioDurationMs: Math.max(1000, Math.round((card.audio?.duration || 10) * 1000)),
+              userText: card.content || card.title,
+              language: lang,
+            });
+            if (aiRes) {
+              title = (!title || title === 'Voice Recording') ? (aiRes.title || title) : title;
+              summary = aiRes.summary || summary;
+              bulletPoints = aiRes.bulletPoints?.length ? aiRes.bulletPoints : bulletPoints;
+              bulletPointsTitle = aiRes.bulletPointsTitle || bulletPointsTitle;
+              tags = Array.from(new Set([...(tags || []), ...(aiRes.tags || [])]));
+              transcript = aiRes.transcript || transcript;
+              if (!events?.length && aiRes.events?.length) {
+                events = aiRes.events.map((ev) => ({
+                  ...ev,
+                  eventId: ev.eventId || generateUuid(),
+                  cardId: item.entityId,
+                }));
+              }
+            }
+          } else {
+            const aiRes = await requestNothingAiAnalysis({
+              token,
+              promptType: card.type === 'LINK' ? 'SHARE_SHEET' : imageGcsKey ? 'IMG' : 'TEXT',
+              userText: card.content || card.title,
+              url: card.link?.url,
+              linkPreviewMeta: card.link,
+              s3FileKey: imageGcsKey,
+              language: lang,
+            });
+            if (aiRes) {
+              title = (!title || title === 'Quick Note' || title === 'Image Capture')
+                ? (aiRes.title || title)
+                : title;
+              summary = aiRes.summary || summary;
+              bulletPoints = aiRes.bulletPoints?.length ? aiRes.bulletPoints : bulletPoints;
+              bulletPointsTitle = aiRes.bulletPointsTitle || bulletPointsTitle;
+              infoExtract = aiRes.infoExtract?.length ? aiRes.infoExtract : infoExtract;
+              tags = Array.from(new Set([...(tags || []), ...(aiRes.tags || [])]));
+              if (!events?.length && aiRes.events?.length) {
+                events = aiRes.events.map((ev) => ({
+                  ...ev,
+                  eventId: ev.eventId || generateUuid(),
+                  cardId: item.entityId,
+                }));
+              }
             }
           }
+
+          await updateDbCard(item.entityId, {
+            title,
+            summary,
+            bulletPoints,
+            bulletPointsTitle,
+            infoExtract,
+            tags,
+            events,
+            audio: card.audio
+              ? {
+                  ...card.audio,
+                  audioUri,
+                  transcript,
+                }
+              : undefined,
+            imageUrl: imageUrl || card.imageUrl,
+            aiPending: false,
+          });
+          broadcastSyncUpdate('ai-enriched');
+        } catch {
+          await updateDbCard(item.entityId, { aiPending: false });
+          broadcastSyncUpdate('ai-enriched');
         }
       }
 
@@ -327,17 +372,21 @@ async function executeQueueItem(
       if (res.card) {
         await updateDbCard(item.entityId, {
           ...res.card,
+          audio: res.card.audio
+            ? {
+                ...res.card.audio,
+                peaks: res.card.audio.peaks || card.audio?.peaks,
+                duration: res.card.audio.duration || card.audio?.duration,
+              }
+            : card.audio,
           pendingSync: false,
+          aiPending: false,
           syncError: undefined,
         });
       }
 
       if (card.targetState === 1) {
         await setCardTrashState(token, res.card || card, true);
-      }
-
-      if (cachedImage?.pendingUpload) {
-        await removeCachedMediaForCard(item.entityId);
       }
 
       return { success: true };

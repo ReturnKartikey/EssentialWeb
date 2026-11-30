@@ -4,6 +4,7 @@ import { getUserAuth, saveUserAuth, saveUserCards, saveUserCollections, saveUser
 import { refreshNothingAccessToken } from './nothing-auth';
 
 const NOTHING_BASE = process.env.NOTHING_API_URL || 'https://essential-space.nothingtech.link/essentialSpace';
+
 function getNothingAuthHeaders(token: string) {
   const apiKey = process.env.NOTHING_API_KEY?.trim();
   if (!apiKey) {
@@ -90,7 +91,7 @@ export async function authenticateNothingUser(tokenOrCredentials: {
 
   let uuid = `nt_user_${Date.now()}`;
   let email = tokenOrCredentials.email?.trim() || 'user@nothing.tech';
-  let userName = 'Nothing User';
+  let userName = '';
 
   // Try parsing JWT payload to automatically extract user profile
   const parseJwtProfile = (jwtStr: string) => {
@@ -102,8 +103,14 @@ export async function authenticateNothingUser(tokenOrCredentials: {
         else if (payload.sub && String(payload.sub).includes('-')) uuid = payload.sub;
         else if (payload.sub) uuid = `sub_${payload.sub}`;
         if (payload.email) email = payload.email;
-        if (payload.given_name || payload.family_name) {
-          userName = [payload.given_name, payload.family_name].filter(Boolean).join(' ');
+        const fullName = [payload.given_name, payload.family_name].filter(Boolean).join(' ').trim();
+        const claimedName =
+          fullName ||
+          (typeof payload.name === 'string' ? payload.name.trim() : '') ||
+          (typeof payload.nickname === 'string' ? payload.nickname.trim() : '') ||
+          (typeof payload.preferred_username === 'string' ? payload.preferred_username.trim() : '');
+        if (claimedName && claimedName.toLowerCase() !== 'nothing user') {
+          userName = claimedName;
         }
       }
     } catch {
@@ -177,15 +184,21 @@ export async function authenticateNothingUser(tokenOrCredentials: {
   const existingAuth = await getUserAuth(uuid);
   if (existingAuth) {
     if (email === 'user@nothing.tech' && existingAuth.email) email = existingAuth.email;
-    if (userName === 'Nothing User' && existingAuth.userName) userName = existingAuth.userName;
+    const savedName = existingAuth.nickName || existingAuth.userName;
+    if (!userName && savedName && savedName.toLowerCase() !== 'nothing user') {
+      userName = savedName;
+    }
     if (!refreshToken && existingAuth.refreshToken) refreshToken = existingAuth.refreshToken;
   }
+
+  const resolvedDisplayName =
+    userName || (email && email !== 'user@nothing.tech' ? email.split('@')[0] : 'Nothing User');
 
   const userObj: NothingUser = {
     uuid,
     email,
-    userName,
-    nickName: userName,
+    userName: resolvedDisplayName,
+    nickName: resolvedDisplayName,
     token,
     refreshToken,
     country: 'EU',

@@ -35,6 +35,8 @@ export interface MediaCacheItem {
   mimeType: string;
   remoteUrl?: string;
   pendingUpload?: boolean;
+  duration?: number;
+  peaks?: number[];
   updatedAt: number;
 }
 
@@ -247,14 +249,16 @@ export async function saveDbCollections(
       for (const remoteCol of collections) {
         if (deletedIds.has(remoteCol.collectionId)) continue;
         seen.add(remoteCol.collectionId);
-        if (queuedCollectionIds.has(remoteCol.collectionId)) {
-          const localCol = localById.get(remoteCol.collectionId);
-          if (localCol) {
-            mergedCols.push({ ...localCol, pendingSync: true });
-            continue;
-          }
+        const localCol = localById.get(remoteCol.collectionId);
+        if (queuedCollectionIds.has(remoteCol.collectionId) && localCol) {
+          mergedCols.push({ ...localCol, pendingSync: true });
+          continue;
         }
-        mergedCols.push(remoteCol);
+        mergedCols.push({
+          ...remoteCol,
+          coverCardId: localCol?.coverCardId,
+          color: remoteCol.color || localCol?.color,
+        });
       }
 
       for (const localCol of localCols) {

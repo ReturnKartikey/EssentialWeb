@@ -6,7 +6,7 @@ import {
   encryptPayload,
 } from './crypto';
 import { nothingFetch } from './nothing-fetch';
-import { saveDbCards, updateDbCard, deleteDbCard } from './db';
+import { saveDbCards, updateDbCard } from './db';
 import {
   applyCardToRawClientResponse,
   buildConflictSnapshot,
@@ -118,7 +118,7 @@ export async function requestNothingAiAnalysis(params: {
 
     // Normalize tags
     const rawTags = d.hashtags || d.tags || [];
-    let tags = Array.isArray(rawTags)
+    const tags = Array.isArray(rawTags)
       ? rawTags.map((t: string) => (t.startsWith('#') ? t : `#${t}`))
       : [];
 
@@ -276,7 +276,7 @@ export async function requestAudioAiAnalysis(params: {
 
     // Normalize tags
     const rawTags = d.hashtags || d.tags || [];
-    let tags = Array.isArray(rawTags)
+    const tags = Array.isArray(rawTags)
       ? rawTags.map((t: string) => (t.startsWith('#') ? t : `#${t}`))
       : [];
 

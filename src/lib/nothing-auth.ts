@@ -124,7 +124,9 @@ const USER_AGENT = 'Dart/3.5 (dart:io)';
 function getRequiredDeviceApiKey(): string {
   const key = process.env.NOTHING_DEVICE_API_KEY?.trim() || process.env.DEVICE_API_KEY?.trim();
   if (!key) {
-    throw new Error('Server configuration error: NOTHING_DEVICE_API_KEY environment variable is not set.');
+    throw new Error(
+      'Server configuration error: NOTHING_DEVICE_API_KEY environment variable is not set.'
+    );
   }
   return key;
 }
@@ -171,33 +173,18 @@ export interface AuthflowSession {
   createdAt: number;
 }
 
-export interface QrLoginSession {
-  id: string;
-  status: 'PENDING' | 'APPROVED' | 'EXPIRED';
-  user?: NothingUser;
-  createdAt: number;
-}
-
 const globalForAuth = globalThis as unknown as {
   __nothingAuthSessions?: Map<string, AuthflowSession>;
-  __nothingQrSessions?: Map<string, QrLoginSession>;
 };
 
 const authSessions =
   globalForAuth.__nothingAuthSessions ||
   (globalForAuth.__nothingAuthSessions = new Map<string, AuthflowSession>());
 
-const qrSessions =
-  globalForAuth.__nothingQrSessions ||
-  (globalForAuth.__nothingQrSessions = new Map<string, QrLoginSession>());
-
 function cleanupExpiredSessions() {
   const now = Date.now();
   for (const [k, v] of authSessions.entries()) {
     if (now - v.createdAt > 15 * 60 * 1000) authSessions.delete(k);
-  }
-  for (const [k, v] of qrSessions.entries()) {
-    if (now - v.createdAt > 10 * 60 * 1000) qrSessions.delete(k);
   }
 }
 
@@ -522,15 +509,23 @@ async function exchangeCodeForUser(
     user.refreshToken = tokenData.refresh_token;
   }
 
-  // Also parse id_token if present for given_name / family_name / email
+  // Also parse id_token if present for given_name / family_name / name / nickname / email
   if (tokenData.id_token) {
     try {
       const parts = tokenData.id_token.split('.');
       if (parts.length >= 2) {
         const idPayload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
         if (idPayload.email) user.email = idPayload.email;
-        const fullName = [idPayload.given_name, idPayload.family_name].filter(Boolean).join(' ');
-        if (fullName) user.userName = fullName;
+        const fullName = [idPayload.given_name, idPayload.family_name].filter(Boolean).join(' ').trim();
+        const claimedName =
+          fullName ||
+          (typeof idPayload.name === 'string' ? idPayload.name.trim() : '') ||
+          (typeof idPayload.nickname === 'string' ? idPayload.nickname.trim() : '') ||
+          (typeof idPayload.preferred_username === 'string' ? idPayload.preferred_username.trim() : '');
+        if (claimedName && claimedName.toLowerCase() !== 'nothing user') {
+          user.userName = claimedName;
+          user.nickName = claimedName;
+        }
       }
     } catch {
       // ignore id_token parse errors
@@ -825,32 +820,4 @@ export async function refreshNothingAccessToken(
   }
 
   return null;
-}
-
-// ==========================================
-// QR CODE MOBILE HANDOFF SESSIONS
-// ==========================================
-
-export function createQrSession(): QrLoginSession {
-  cleanupExpiredSessions();
-  const session: QrLoginSession = {
-    id: crypto.randomUUID(),
-    status: 'PENDING',
-    createdAt: Date.now(),
-  };
-  qrSessions.set(session.id, session);
-  return session;
-}
-
-export function getQrSession(id: string): QrLoginSession | null {
-  cleanupExpiredSessions();
-  return qrSessions.get(id) || null;
-}
-
-export function approveQrSession(id: string, user: NothingUser): boolean {
-  const session = qrSessions.get(id);
-  if (!session || session.status !== 'PENDING') return false;
-  session.status = 'APPROVED';
-  session.user = user;
-  return true;
 }

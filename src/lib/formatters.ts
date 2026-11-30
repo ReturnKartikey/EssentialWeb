@@ -112,6 +112,31 @@ export function formatBytesCompact(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+const GENERIC_USER_NAMES = new Set(['nothing user', 'user']);
+
+/**
+ * Resolves a human-friendly display name from a user profile, ignoring
+ * generic fallback strings like "Nothing User" when an email local-part is available.
+ */
+export function resolveUserDisplayName(
+  user?: { nickName?: string; userName?: string; email?: string } | null,
+  fallback = 'User'
+): string {
+  const candidates = [user?.nickName, user?.userName];
+  for (const raw of candidates) {
+    const trimmed = raw?.trim();
+    if (trimmed && !GENERIC_USER_NAMES.has(trimmed.toLowerCase())) {
+      return trimmed;
+    }
+  }
+  const email = user?.email?.trim();
+  if (email && email !== 'user@nothing.tech') {
+    const localPart = email.split('@')[0]?.trim();
+    if (localPart) return localPart;
+  }
+  return fallback;
+}
+
 export interface FlattenedEventItem {
   event: CardEvent;
   card: Card;

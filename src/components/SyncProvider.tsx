@@ -24,18 +24,22 @@ import {
   clearAllDbData,
   db,
   dismissDbSuggestion,
+  getCachedMediaBlob,
   getDbCards,
   getDbCollections,
   getDbDismissedSuggestions,
   getDbMeta,
   getPendingSyncQueue,
   removeCachedMediaForCard,
+  removeSyncQueueItem,
   saveDbAuth,
   saveDbCollection,
   setDbMeta,
   updateDbCard,
+  updateSyncQueueItem,
+  type SyncQueueItem,
 } from '@/lib/db';
-import { syncNothingCloud } from '@/lib/sync-engine';
+import { precacheOfflineWorkspaceMedia, syncNothingCloud } from '@/lib/sync-engine';
 import {
   broadcastSyncUpdate,
   enqueueOfflineOperation,
@@ -47,7 +51,8 @@ import {
   bulkDeleteCloudCards,
   bulkHardDeleteCloudCards,
   bulkRestoreCloudCards,
-  createCloudCard,
+  requestAudioAiAnalysis,
+  requestNothingAiAnalysis,
   setCardTrashState,
   updateCloudCards,
 } from '@/lib/nothing-cards';
@@ -57,6 +62,7 @@ import {
   updateCloudCollection,
 } from '@/lib/nothing-collections';
 import { uploadMediaToGcs } from '@/lib/firebase-upload';
+import { getSavedAiLanguage } from '@/lib/languages';
 import { loadDemoWorkspaceIntoDb } from '@/lib/demo-data-store';
 import { generateUuid } from '@/lib/uuid';
 import { redactSensitiveTokens } from '@/lib/security';
@@ -76,6 +82,7 @@ export interface CreateCardInput {
   audioBlob?: Blob;
   audioMimeType?: 'audio/wav' | 'audio/ogg' | 'audio/mp4';
   audioDuration?: number;
+  audioPeaks?: number[];
   audioGcsKey?: string;
   audioTranscript?: string;
   collectionId?: string;
@@ -110,12 +117,22 @@ interface SyncContextValue {
   syncError: string | null;
   isOnline: boolean;
   pendingCount: number;
+  syncQueue: SyncQueueItem[];
   conflictCards: Card[];
   syncIntervalMs: number;
   setSyncIntervalMs: (ms: number) => void;
   syncNow: () => Promise<SyncResult>;
+  precacheAllMedia: (
+    onProgress?: (done: number, total: number) => void
+  ) => Promise<{ cachedImages: number; cachedAudio: number; analyzedWaveforms: number }>;
+  retryQueueItem: (id: string) => Promise<void>;
+  discardQueueItem: (id: string) => Promise<void>;
   refreshFromDb: () => Promise<void>;
   createCard: (input: CreateCardInput) => Promise<Card>;
+  reanalyzeCardWithAi: (
+    cardId: string,
+    customPrompt?: string
+  ) => Promise<{ success: boolean; error?: string }>;
   updateCard: (
     updatedCard: Card,
     options?: { forceOverwrite?: boolean; baseUpdateTime?: number }
@@ -128,12 +145,18 @@ interface SyncContextValue {
   assignCollections: (cardIds: string[], collectionIds: string[]) => Promise<void>;
   createCollection: (name: string, color?: string) => Promise<Collection | null>;
   renameCollection: (collectionId: string, name: string, color?: string) => Promise<void>;
+  updateCollectionAppearance: (
+    collectionId: string,
+    patch: { name?: string; color?: string; coverCardId?: string | null }
+  ) => Promise<void>;
   deleteCollection: (collectionId: string) => Promise<void>;
   dismissSuggestion: (id: string) => Promise<void>;
   resolveCardConflict: (
     cardId: string,
     resolution: 'local' | 'remote' | 'both'
   ) => Promise<void>;
+  remindersEnabled: boolean;
+  toggleEventReminders: () => Promise<NotificationPermission | 'unsupported'>;
   updateProfile: (patch: {
     nickName?: string;
     userName?: string;
@@ -147,6 +170,8 @@ interface SyncContextValue {
 const SyncContext = createContext<SyncContextValue | null>(null);
 
 const SYNC_INTERVAL_STORAGE_KEY = 'essential_sync_interval_ms';
+const REMINDERS_STORAGE_KEY = 'essential_event_notifications_enabled';
+const NOTIFIED_EVENTS_KEY = 'essential_notified_event_ids';
 
 function toRuntimeUser(safe: SafeNothingUser): NothingUser {
   return {
@@ -171,15 +196,26 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     typeof navigator === 'undefined' ? true : navigator.onLine
   );
   const [pendingCount, setPendingCount] = useState(0);
+  const [syncQueue, setSyncQueue] = useState<SyncQueueItem[]>([]);
   const [syncIntervalMs, setSyncIntervalMsState] = useState<number>(() => {
     if (typeof window === 'undefined') return 30_000;
     const raw = window.localStorage.getItem(SYNC_INTERVAL_STORAGE_KEY);
     const parsed = raw ? Number(raw) : NaN;
     return Number.isFinite(parsed) ? parsed : 30_000;
   });
+  const [remindersEnabled, setRemindersEnabled] = useState<boolean>(() => {
+    if (typeof window === 'undefined' || typeof Notification === 'undefined') return false;
+    return (
+      window.localStorage.getItem(REMINDERS_STORAGE_KEY) === 'true' &&
+      Notification.permission === 'granted'
+    );
+  });
 
   const userRef = useRef<SafeNothingUser | null>(null);
-  userRef.current = user;
+  useEffect(() => {
+    userRef.current = user;
+  }, [user]);
+  const flushInFlightRef = useRef<Promise<void> | null>(null);
 
   const setSyncIntervalMs = useCallback((ms: number) => {
     setSyncIntervalMsState(ms);
@@ -192,7 +228,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  const refreshFromDb = useCallback(async () => {
+  const syncDbSnapshot = useCallback(async () => {
     const [dbCards, dbCols, dismissed, metaLastSync, queue] = await Promise.all([
       getDbCards(),
       getDbCollections(),
@@ -206,7 +242,111 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     setDismissedSuggestions(dismissed);
     setLastSyncTime(metaLastSync);
     setPendingCount(queue.length);
+    setSyncQueue(queue);
+
+    return {
+      cardsCount: dbCards.length,
+      collectionsCount: dbCols.length,
+      lastSyncTime: metaLastSync || 0,
+    };
   }, []);
+
+  const refreshFromDb = useCallback(async () => {
+    await syncDbSnapshot();
+  }, [syncDbSnapshot]);
+
+  const flushQueueInBackground = useCallback(async () => {
+    const active = userRef.current;
+    if (!active || active.isDemo) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setSyncState('offline');
+      await refreshFromDb();
+      return;
+    }
+
+    if (flushInFlightRef.current) {
+      return flushInFlightRef.current;
+    }
+
+    const runner = (async () => {
+      setSyncState('syncing');
+      try {
+        const res = await flushSyncQueue(toRuntimeUser(active));
+        await refreshFromDb();
+        if (res.lastError?.includes('401') || res.lastError?.includes('AUTH_EXPIRED')) {
+          setSessionExpired(true);
+          setSyncError('Nothing Cloud session expired. Sign in again to resume syncing.');
+          setSyncState('error');
+        } else if (res.lastError) {
+          setSyncError(res.lastError);
+          setSyncState('error');
+        } else {
+          setSyncError(null);
+          setSyncState('idle');
+        }
+      } catch (err: unknown) {
+        await refreshFromDb();
+        setSyncError(
+          redactSensitiveTokens(
+            err instanceof Error ? err.message : 'Background sync failed'
+          )
+        );
+        setSyncState(navigator.onLine === false ? 'offline' : 'error');
+      } finally {
+        flushInFlightRef.current = null;
+      }
+    })();
+
+    flushInFlightRef.current = runner;
+    return runner;
+  }, [refreshFromDb]);
+
+  const retryQueueItem = useCallback(
+    async (id: string) => {
+      await updateSyncQueueItem(id, {
+        status: 'pending',
+        nextRetryAt: undefined,
+      });
+      await refreshFromDb();
+      await flushQueueInBackground();
+    },
+    [flushQueueInBackground, refreshFromDb]
+  );
+
+  const discardQueueItem = useCallback(
+    async (id: string) => {
+      const target = await db.syncQueue.get(id);
+      await removeSyncQueueItem(id);
+      if (target?.entityId) {
+        const remainingForEntity = await db.syncQueue
+          .where('entityId')
+          .equals(target.entityId)
+          .count();
+        if (remainingForEntity === 0) {
+          const card = await db.cards.get(target.entityId);
+          if (card) {
+            await updateDbCard(target.entityId, {
+              pendingSync: false,
+              aiPending: false,
+              syncError: undefined,
+            });
+          } else {
+            const col = await db.collections.get(target.entityId);
+            if (col) {
+              await db.collections.update(target.entityId, { pendingSync: false });
+            }
+          }
+          await db.mediaCache
+            .where('cardId')
+            .equals(target.entityId)
+            .modify({ pendingUpload: false });
+        }
+      }
+      broadcastSyncUpdate('queue-updated');
+      await refreshFromDb();
+    },
+    [refreshFromDb]
+  );
 
   const syncNow = useCallback(async (): Promise<SyncResult> => {
     const active = userRef.current;
@@ -232,12 +372,10 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       setIsOnline(false);
       setSyncState('offline');
-      await refreshFromDb();
+      const snapshot = await syncDbSnapshot();
       return {
         success: false,
-        cardsCount: cards.length,
-        collectionsCount: collections.length,
-        lastSyncTime: lastSyncTime || 0,
+        ...snapshot,
         error: 'Offline. Pending edits are queued locally.',
       };
     }
@@ -260,16 +398,14 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       }
       setSyncError(msg);
       setSyncState(navigator.onLine === false ? 'offline' : 'error');
-      await refreshFromDb();
+      const snapshot = await syncDbSnapshot();
       return {
         success: false,
-        cardsCount: cards.length,
-        collectionsCount: collections.length,
-        lastSyncTime: lastSyncTime || 0,
+        ...snapshot,
         error: msg,
       };
     }
-  }, [cards.length, collections.length, lastSyncTime, refreshFromDb]);
+  }, [refreshFromDb, syncDbSnapshot]);
 
   // Initial session hydration + local cache isolation check
   useEffect(() => {
@@ -475,9 +611,11 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
             ? {
                 duration: input.audioDuration || 0,
                 transcript: input.audioTranscript,
+                peaks: input.audioPeaks,
               }
             : undefined,
         pendingSync: !active.isDemo,
+        aiPending: Boolean(input.runAiOnSync && !active.isDemo),
       };
 
       await db.cards.put(optimisticCard);
@@ -489,6 +627,8 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
           blob: input.audioBlob,
           mimeType: input.audioMimeType || 'audio/wav',
           pendingUpload: !active.isDemo,
+          duration: input.audioDuration,
+          peaks: input.audioPeaks,
           updatedAt: now,
         });
       }
@@ -503,120 +643,36 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
           updatedAt: now,
         });
       }
-      await refreshFromDb();
 
       if (active.isDemo) {
-        await db.cards.update(cardId, { pendingSync: false });
+        await db.cards.update(cardId, { pendingSync: false, aiPending: false });
         await refreshFromDb();
         return optimisticCard;
       }
 
-      const offlineOrQueued = async (reason?: string) => {
-        await enqueueOfflineOperation({
-          entityId: cardId,
-          action: 'CREATE_CARD',
-          payload: {
-            card: optimisticCard,
-            imageGcsKey: input.imageGcsKey,
-            audioGcsKey: input.audioGcsKey,
-            runAiOnSync: Boolean(input.runAiOnSync),
-          },
-          baseUpdateTime: now,
-        });
-        if (reason) {
-          await updateDbCard(cardId, { syncError: redactSensitiveTokens(reason) });
-        }
-        await refreshFromDb();
-      };
+      // Persist immediately in the Dexie queue and close composer without waiting on GCS/AI
+      await enqueueOfflineOperation({
+        entityId: cardId,
+        action: 'CREATE_CARD',
+        payload: {
+          card: optimisticCard,
+          imageGcsKey: input.imageGcsKey,
+          audioGcsKey: input.audioGcsKey,
+          runAiOnSync: Boolean(input.runAiOnSync),
+        },
+        baseUpdateTime: now,
+      });
+      await refreshFromDb();
 
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-        await offlineOrQueued();
-        return optimisticCard;
+      if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+        void flushQueueInBackground();
+      } else {
+        setSyncState('offline');
       }
 
-      try {
-        let imageGcsKey = input.imageGcsKey;
-        let imageUrl = input.imageUrl;
-        let audioGcsKey = input.audioGcsKey;
-        let audioUri: string | undefined;
-
-        if (input.imageBlob && !imageGcsKey) {
-          const uploaded = await uploadMediaToGcs({
-            nothingToken: 'SESSION_COOKIE',
-            userId: active.uuid,
-            fileBlob: input.imageBlob,
-            contentType: input.imageMimeType || 'image/webp',
-            type: 'image',
-            cardId,
-          });
-          imageGcsKey = uploaded.gcsKey;
-          imageUrl = uploaded.downloadUrl;
-        }
-
-        if (input.audioBlob && !audioGcsKey) {
-          const uploaded = await uploadMediaToGcs({
-            nothingToken: 'SESSION_COOKIE',
-            userId: active.uuid,
-            fileBlob: input.audioBlob,
-            contentType: input.audioMimeType || 'audio/wav',
-            type: 'audio',
-            cardId,
-          });
-          audioGcsKey = uploaded.gcsKey;
-          audioUri = uploaded.downloadUrl;
-        }
-
-        const res = await createCloudCard({
-          token: 'SESSION_COOKIE',
-          userId: active.uuid,
-          cardId,
-          type: optimisticCard.type,
-          title: optimisticCard.title,
-          content: optimisticCard.content,
-          summary: optimisticCard.summary,
-          imageUrl,
-          cachedImageUrl: optimisticCard.cachedImageUrl,
-          imageGcsKey,
-          collectionId: optimisticCard.collectionId,
-          collectionIds: optimisticCard.collectionIds,
-          tags: optimisticCard.tags,
-          bulletPoints: optimisticCard.bulletPoints,
-          bulletPointsTitle: optimisticCard.bulletPointsTitle,
-          infoExtract: optimisticCard.infoExtract,
-          events: optimisticCard.events,
-          linkUrl: input.linkUrl,
-          linkMeta: input.linkMeta,
-          audio:
-            optimisticCard.audio
-              ? {
-                  audioUri,
-                  transcript: input.audioTranscript,
-                  duration: input.audioDuration,
-                }
-              : undefined,
-          audioGcsKey,
-          captureFrom: optimisticCard.captureFrom,
-        });
-
-        if (!res.success || !res.card) {
-          await offlineOrQueued(res.error);
-          return optimisticCard;
-        }
-
-        await updateDbCard(cardId, {
-          ...res.card,
-          pendingSync: false,
-          syncError: undefined,
-        });
-        broadcastSyncUpdate('card-created');
-        await refreshFromDb();
-        return res.card;
-      } catch (err: unknown) {
-        await offlineOrQueued(err instanceof Error ? err.message : 'Offline capture queued');
-        return optimisticCard;
-      }
+      return optimisticCard;
     },
-    [collections, refreshFromDb]
+    [collections, flushQueueInBackground, refreshFromDb]
   );
 
   const updateCard = useCallback(
@@ -1064,15 +1120,28 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     [refreshFromDb]
   );
 
-  const renameCollection = useCallback(
-    async (collectionId: string, name: string, color?: string) => {
+  const updateCollectionAppearance = useCallback(
+    async (
+      collectionId: string,
+      patch: { name?: string; color?: string; coverCardId?: string | null }
+    ) => {
       const active = userRef.current;
-      const trimmed = name.trim();
-      if (!active || !trimmed) return;
+      const existing = collections.find((c) => c.collectionId === collectionId);
+      if (!active || !existing) return;
+
+      const nextName = patch.name?.trim() || existing.name;
+      const nextColor = patch.color !== undefined ? patch.color : existing.color;
+      const nextCoverId =
+        patch.coverCardId === null
+          ? undefined
+          : patch.coverCardId !== undefined
+            ? patch.coverCardId
+            : existing.coverCardId;
 
       await db.collections.update(collectionId, {
-        name: trimmed,
-        color,
+        name: nextName,
+        color: nextColor,
+        coverCardId: nextCoverId,
         updateTime: Date.now(),
         pendingSync: !active.isDemo,
       });
@@ -1084,25 +1153,32 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
         await enqueueOfflineOperation({
           entityId: collectionId,
           action: 'UPDATE_COLLECTION',
-          payload: { name: trimmed, color },
+          payload: { name: nextName, color: nextColor },
         });
         await refreshFromDb();
         return;
       }
 
-      const res = await updateCloudCollection('SESSION_COOKIE', collectionId, trimmed, color);
+      const res = await updateCloudCollection('SESSION_COOKIE', collectionId, nextName, nextColor);
       if (!res.success) {
         await enqueueOfflineOperation({
           entityId: collectionId,
           action: 'UPDATE_COLLECTION',
-          payload: { name: trimmed, color },
+          payload: { name: nextName, color: nextColor },
         });
       } else {
         await db.collections.update(collectionId, { pendingSync: false });
       }
       await refreshFromDb();
     },
-    [refreshFromDb]
+    [collections, refreshFromDb]
+  );
+
+  const renameCollection = useCallback(
+    async (collectionId: string, name: string, color?: string) => {
+      await updateCollectionAppearance(collectionId, { name, color });
+    },
+    [updateCollectionAppearance]
   );
 
   const deleteCollection = useCallback(
@@ -1215,6 +1291,260 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     [createCard, refreshFromDb, updateCard]
   );
 
+  const precacheAllMedia = useCallback(
+    async (onProgress?: (done: number, total: number) => void) => {
+      const res = await precacheOfflineWorkspaceMedia(cards, onProgress);
+      await refreshFromDb();
+      return res;
+    },
+    [cards, refreshFromDb]
+  );
+
+  const reanalyzeCardWithAi = useCallback(
+    async (
+      cardId: string,
+      customPrompt?: string
+    ): Promise<{ success: boolean; error?: string }> => {
+      const active = userRef.current;
+      if (!active) return { success: false, error: 'Not signed in.' };
+      if (active.isDemo) {
+        return {
+          success: false,
+          error: 'AI re-analysis requires a signed-in Nothing Account while online.',
+        };
+      }
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        return { success: false, error: 'Device is offline. Connect to re-analyze with AI.' };
+      }
+
+      const card = (await db.cards.get(cardId)) || cards.find((c) => c.cardId === cardId);
+      if (!card) return { success: false, error: 'Capture not found.' };
+
+      const lang = getSavedAiLanguage();
+      const files = card.files || [];
+      let imageGcsKey = files.find((f) =>
+        f.gcsKey?.match(/\.(webp|png|jpg|jpeg)$/i)
+      )?.gcsKey;
+      let audioGcsKey = files.find((f) =>
+        f.gcsKey?.match(/\.(ogg|wav|mp3|m4a|aac|mp4)$/i)
+      )?.gcsKey;
+
+      try {
+        if (!imageGcsKey) {
+          const cachedImg = await getCachedMediaBlob(`${card.cardId}:image`);
+          if (cachedImg?.blob) {
+            const uploaded = await uploadMediaToGcs({
+              nothingToken: 'SESSION_COOKIE',
+              userId: active.uuid,
+              fileBlob: cachedImg.blob,
+              contentType: 'image/webp',
+              type: 'image',
+              cardId: card.cardId,
+            });
+            imageGcsKey = uploaded.gcsKey;
+          }
+        }
+
+        if (card.type === 'AUDIO' && !audioGcsKey) {
+          const cachedAudio = await getCachedMediaBlob(`${card.cardId}:audio`);
+          if (cachedAudio?.blob) {
+            const mime =
+              cachedAudio.mimeType === 'audio/ogg' ||
+              cachedAudio.mimeType === 'audio/mp4' ||
+              cachedAudio.mimeType === 'audio/wav'
+                ? cachedAudio.mimeType
+                : 'audio/wav';
+            const uploaded = await uploadMediaToGcs({
+              nothingToken: 'SESSION_COOKIE',
+              userId: active.uuid,
+              fileBlob: cachedAudio.blob,
+              contentType: mime,
+              type: 'audio',
+              cardId: card.cardId,
+            });
+            audioGcsKey = uploaded.gcsKey;
+          }
+        }
+
+        const promptContext = [customPrompt?.trim(), card.content || card.title]
+          .filter(Boolean)
+          .join('\n\n');
+
+        let aiRes:
+          | Awaited<ReturnType<typeof requestAudioAiAnalysis>>
+          | Awaited<ReturnType<typeof requestNothingAiAnalysis>>
+          | null = null;
+
+        if (card.type === 'AUDIO' && audioGcsKey) {
+          aiRes = await requestAudioAiAnalysis({
+            token: 'SESSION_COOKIE',
+            s3FileKey: audioGcsKey,
+            imageS3FileKey: imageGcsKey,
+            audioDurationMs: Math.max(1000, Math.round((card.audio?.duration || 10) * 1000)),
+            userText: promptContext,
+            language: lang,
+          });
+        } else {
+          aiRes = await requestNothingAiAnalysis({
+            token: 'SESSION_COOKIE',
+            promptType: card.type === 'LINK' ? 'SHARE_SHEET' : imageGcsKey ? 'IMG' : 'TEXT',
+            userText: promptContext,
+            url: card.link?.url,
+            linkPreviewMeta: card.link,
+            s3FileKey: imageGcsKey,
+            language: lang,
+          });
+        }
+
+        if (!aiRes) {
+          return {
+            success: false,
+            error: 'Nothing AI did not return updated results for this capture.',
+          };
+        }
+
+        const mergedTags = Array.from(
+          new Set([...(card.tags || []), ...(aiRes.tags || [])])
+        );
+        const mergedEvents =
+          aiRes.events && aiRes.events.length > 0 && (!card.events || card.events.length === 0)
+            ? aiRes.events.map((ev) => ({
+                ...ev,
+                eventId: ev.eventId || generateUuid(),
+                cardId: card.cardId,
+              }))
+            : card.events;
+
+        await updateCard(
+          {
+            ...card,
+            title: aiRes.title || card.title,
+            summary: aiRes.summary || card.summary,
+            bulletPoints: aiRes.bulletPoints?.length ? aiRes.bulletPoints : card.bulletPoints,
+            bulletPointsTitle: aiRes.bulletPointsTitle || card.bulletPointsTitle,
+            infoExtract:
+              'infoExtract' in aiRes && aiRes.infoExtract?.length
+                ? aiRes.infoExtract
+                : card.infoExtract,
+            tags: mergedTags,
+            events: mergedEvents,
+            audio: card.audio
+              ? {
+                  ...card.audio,
+                  transcript:
+                    ('transcript' in aiRes ? aiRes.transcript : undefined) ||
+                    card.audio.transcript,
+                }
+              : card.audio,
+            aiPending: false,
+          },
+          { baseUpdateTime: card.updateTime }
+        );
+
+        return { success: true };
+      } catch (err: unknown) {
+        return {
+          success: false,
+          error: redactSensitiveTokens(
+            err instanceof Error ? err.message : 'AI analysis request failed'
+          ),
+        };
+      }
+    },
+    [cards, updateCard]
+  );
+
+  const toggleEventReminders = useCallback(async (): Promise<
+    NotificationPermission | 'unsupported'
+  > => {
+    if (typeof window === 'undefined' || typeof Notification === 'undefined') {
+      return 'unsupported';
+    }
+
+    if (remindersEnabled) {
+      setRemindersEnabled(false);
+      try {
+        window.localStorage.setItem(REMINDERS_STORAGE_KEY, 'false');
+      } catch {}
+      return Notification.permission;
+    }
+
+    let perm: NotificationPermission = Notification.permission;
+    if (perm === 'default') {
+      perm = await Notification.requestPermission();
+    }
+
+    if (perm === 'granted') {
+      setRemindersEnabled(true);
+      try {
+        window.localStorage.setItem(REMINDERS_STORAGE_KEY, 'true');
+      } catch {}
+    } else {
+      setRemindersEnabled(false);
+    }
+    return perm;
+  }, [remindersEnabled]);
+
+  // Periodically notify about upcoming due events when desktop notifications are enabled
+  useEffect(() => {
+    if (!remindersEnabled || typeof window === 'undefined' || typeof Notification === 'undefined') {
+      return;
+    }
+    if (Notification.permission !== 'granted') return;
+
+    const checkUpcoming = () => {
+      const now = Date.now();
+      let sentIds: string[] = [];
+      try {
+        const raw = window.localStorage.getItem(NOTIFIED_EVENTS_KEY);
+        if (raw) sentIds = JSON.parse(raw);
+      } catch {
+        sentIds = [];
+      }
+      const sentSet = new Set(Array.isArray(sentIds) ? sentIds : []);
+      let changed = false;
+
+      for (const card of cards) {
+        if (card.targetState !== 0 || !card.events?.length) continue;
+        for (const ev of card.events) {
+          if (ev.check === 1 || !ev.time || sentSet.has(ev.eventId)) continue;
+          const diff = ev.time - now;
+          if (diff <= 60 * 60 * 1000 && diff >= -15 * 60 * 1000) {
+            try {
+              new Notification(ev.title || card.title || 'Essential Reminder', {
+                body:
+                  diff <= 0
+                    ? 'Happening now in Essential Space'
+                    : `Upcoming at ${new Date(ev.time).toLocaleTimeString('en-US', {
+                        hour: 'numeric',
+                        minute: '2-digit',
+                      })}`,
+                tag: `essential-ev-${ev.eventId}`,
+              });
+              sentSet.add(ev.eventId);
+              changed = true;
+            } catch {
+              // ignore browser notification failures
+            }
+          }
+        }
+      }
+
+      if (changed) {
+        try {
+          window.localStorage.setItem(
+            NOTIFIED_EVENTS_KEY,
+            JSON.stringify(Array.from(sentSet).slice(-100))
+          );
+        } catch {}
+      }
+    };
+
+    checkUpcoming();
+    const id = window.setInterval(checkUpcoming, 60_000);
+    return () => window.clearInterval(id);
+  }, [cards, remindersEnabled]);
+
   const updateProfile = useCallback(
     async (patch: {
       nickName?: string;
@@ -1261,8 +1591,8 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       try {
         window.localStorage.removeItem('essential_search_recent');
         window.localStorage.removeItem('essential_library_filters_enabled');
-        window.localStorage.removeItem('essential_trash_retention_days');
-        window.localStorage.removeItem('essential_trash_auto_purge');
+        window.localStorage.removeItem(REMINDERS_STORAGE_KEY);
+        window.localStorage.removeItem(NOTIFIED_EVENTS_KEY);
       } catch {
         // ignore storage errors
       }
@@ -1272,8 +1602,10 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     setCards([]);
     setCollections([]);
     setPendingCount(0);
+    setSyncQueue([]);
     setLastSyncTime(null);
     setSessionExpired(false);
+    setRemindersEnabled(false);
     router.replace('/login');
   }, [router]);
 
@@ -1289,12 +1621,17 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     syncError,
     isOnline,
     pendingCount,
+    syncQueue,
     conflictCards,
     syncIntervalMs,
     setSyncIntervalMs,
     syncNow,
+    precacheAllMedia,
+    retryQueueItem,
+    discardQueueItem,
     refreshFromDb,
     createCard,
+    reanalyzeCardWithAi,
     updateCard,
     toggleTodo,
     trashCards,
@@ -1304,9 +1641,12 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     assignCollections,
     createCollection,
     renameCollection,
+    updateCollectionAppearance,
     deleteCollection,
     dismissSuggestion,
     resolveCardConflict,
+    remindersEnabled,
+    toggleEventReminders,
     updateProfile,
     logout,
   };

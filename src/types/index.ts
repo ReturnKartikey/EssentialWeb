@@ -9,6 +9,7 @@ export interface CardAudio {
   speakerName?: string;
   timestamps?: string;
   highlightTimestamps?: number[]; // in seconds
+  peaks?: number[]; // normalized waveform bar amplitudes in [0.16, 1.0]
 }
 
 export interface CardEvent {
@@ -100,6 +101,7 @@ export interface Card {
   rawClientRequestResponse?: string;
   files?: Array<{ region?: string; gcsKey?: string }>;
   pendingSync?: boolean;
+  aiPending?: boolean;
   syncError?: string;
   conflict?: CardConflictSnapshot;
 }
@@ -109,6 +111,7 @@ export interface Collection {
   userId: string;
   name: string;
   color?: string;
+  coverCardId?: string;
   updateTime?: number;
   cardCount?: number;
   pendingSync?: boolean;

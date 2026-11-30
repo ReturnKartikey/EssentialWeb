@@ -8,9 +8,10 @@ import {
   saveDbCards,
   saveDbCollections,
   setDbMeta,
-  getDbAuth,
+  updateDbCard,
 } from './db';
 import { broadcastSyncUpdate, flushSyncQueue } from './sync-queue';
+import { analyzeAudioBlob } from './audio-analysis';
 import { loadDemoWorkspaceIntoDb } from './demo-data-store';
 
 let inFlightSync: Promise<SyncResult> | null = null;
@@ -589,58 +590,6 @@ async function runSyncNothingCloud(user: NothingUser): Promise<SyncResult> {
   void prefetchRecentMediaBlobs(mappedCards.slice(0, 24));
   broadcastSyncUpdate('sync-completed');
 
-  // 7. Optional Telegram Publishing Hook (no-op unless server env explicitly configured)
-  try {
-    const isTelegramCollectionName = (name?: string) => {
-      if (!name) return false;
-      const n = name.trim().toLowerCase();
-      return (
-        n.includes('telegram') ||
-        n.includes('телеграм') ||
-        n.includes('telegrm') ||
-        n.startsWith('tg ') ||
-        n.endsWith(' tg')
-      );
-    };
-
-    const tgColIds = new Set(
-      mappedCollections
-        .filter((c) => isTelegramCollectionName(c.name))
-        .map((c) => c.collectionId)
-    );
-
-    const forTelegramCards = mappedCards.filter(
-      (c) =>
-        c.targetState === 0 &&
-        ((c.collectionId && tgColIds.has(c.collectionId)) ||
-          (c.collectionIds && c.collectionIds.some((id) => tgColIds.has(id))))
-    );
-
-    const nonTelegramCardIds = mappedCards
-      .filter(
-        (c) =>
-          c.targetState === 0 &&
-          !((c.collectionId && tgColIds.has(c.collectionId)) ||
-            (c.collectionIds && c.collectionIds.some((id) => tgColIds.has(id))))
-      )
-      .map((c) => c.cardId)
-      .filter(Boolean);
-
-    if (forTelegramCards.length > 0 || nonTelegramCardIds.length > 0) {
-      fetch('/api/sync-telegram', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          userId: user.uuid,
-          cards: forTelegramCards,
-          unassignedCardIds: nonTelegramCardIds,
-        }),
-      }).catch(() => {});
-    }
-  } catch {
-    // ignore optional hook error
-  }
-
   return {
     success: true,
     cardsCount: mappedCards.length,
@@ -687,9 +636,76 @@ export async function refreshSignedMediaUrls(
   return urlMap;
 }
 
+async function cacheAndAnalyzeSingleAudioCard(card: Card): Promise<{ cached: boolean; analyzed: boolean }> {
+  if (!card.audio) return { cached: false, analyzed: false };
+  const key = `${card.cardId}:audio`;
+  let cached = await getCachedMediaBlob(key);
+  let downloadedNow = false;
+
+  if (!cached?.blob && card.audio.audioUri && /^https?:\/\//i.test(card.audio.audioUri)) {
+    try {
+      let audioRes = await nothingFetch(card.audio.audioUri);
+      if (!audioRes.ok && card.files?.length) {
+        const refreshed = await refreshSignedMediaUrls('SESSION_COOKIE', card.files);
+        const freshUrl = Array.from(refreshed.values())[0];
+        if (freshUrl) {
+          audioRes = await nothingFetch(freshUrl);
+        }
+      }
+      if (audioRes.ok) {
+        const blob = await audioRes.blob();
+        if (blob.size > 0 && blob.size < 25 * 1024 * 1024) {
+          await cacheMediaBlob({
+            key,
+            cardId: card.cardId,
+            kind: 'audio',
+            blob,
+            mimeType: blob.type || 'audio/wav',
+            remoteUrl: card.audio.audioUri,
+            updatedAt: Date.now(),
+          });
+          cached = await getCachedMediaBlob(key);
+          downloadedNow = true;
+        }
+      }
+    } catch {
+      return { cached: false, analyzed: false };
+    }
+  }
+
+  if (cached?.blob && (!card.audio.peaks?.length || !cached.peaks?.length)) {
+    try {
+      const analyzed = await analyzeAudioBlob(cached.blob, 24);
+      const nextPeaks = analyzed.peaks || cached.peaks;
+      const nextDuration = card.audio.duration || analyzed.duration || cached.duration;
+      if (nextPeaks?.length || nextDuration) {
+        await cacheMediaBlob({
+          ...cached,
+          peaks: nextPeaks,
+          duration: nextDuration,
+          updatedAt: Date.now(),
+        });
+        await updateDbCard(card.cardId, {
+          audio: {
+            ...card.audio,
+            peaks: nextPeaks,
+            duration: nextDuration,
+          },
+        });
+        return { cached: downloadedNow, analyzed: Boolean(nextPeaks?.length) };
+      }
+    } catch {
+      // ignore decode failure on unsupported codec
+    }
+  }
+
+  return { cached: downloadedNow, analyzed: false };
+}
+
 async function prefetchRecentMediaBlobs(cards: Card[]): Promise<void> {
   if (typeof navigator !== 'undefined' && !navigator.onLine) return;
 
+  let anyWaveformAnalyzed = false;
   for (const card of cards) {
     if (card.targetState !== 0) continue;
     if (card.imageUrl && /^https?:\/\//i.test(card.imageUrl)) {
@@ -717,5 +733,74 @@ async function prefetchRecentMediaBlobs(cards: Card[]): Promise<void> {
         // best-effort offline cache
       }
     }
+
+    if (card.audio && !card.audio.peaks?.length) {
+      const res = await cacheAndAnalyzeSingleAudioCard(card);
+      if (res.analyzed) anyWaveformAnalyzed = true;
+    }
   }
+
+  if (anyWaveformAnalyzed) {
+    broadcastSyncUpdate('waveforms-analyzed');
+  }
+}
+
+/**
+ * Explicitly pre-caches all active image & audio assets locally and extracts real audio waveforms.
+ */
+export async function precacheOfflineWorkspaceMedia(
+  cards: Card[],
+  onProgress?: (done: number, total: number) => void
+): Promise<{ cachedImages: number; cachedAudio: number; analyzedWaveforms: number }> {
+  const active = cards.filter((c) => c.targetState === 0);
+  const targets = active.filter(
+    (c) => (c.imageUrl && /^https?:\/\//i.test(c.imageUrl)) || Boolean(c.audio)
+  );
+  let cachedImages = 0;
+  let cachedAudio = 0;
+  let analyzedWaveforms = 0;
+
+  for (let i = 0; i < targets.length; i++) {
+    const card = targets[i];
+    if (card.imageUrl && /^https?:\/\//i.test(card.imageUrl)) {
+      const imgKey = `${card.cardId}:image`;
+      try {
+        const existing = await getCachedMediaBlob(imgKey);
+        if (!existing) {
+          const res = await nothingFetch(card.imageUrl);
+          if (res.ok) {
+            const blob = await res.blob();
+            if (blob.size > 0 && blob.size < 8 * 1024 * 1024) {
+              await cacheMediaBlob({
+                key: imgKey,
+                cardId: card.cardId,
+                kind: 'image',
+                blob,
+                mimeType: blob.type || 'image/webp',
+                remoteUrl: card.imageUrl,
+                updatedAt: Date.now(),
+              });
+              cachedImages++;
+            }
+          }
+        }
+      } catch {
+        // ignore single media fetch error
+      }
+    }
+
+    if (card.audio) {
+      const audioRes = await cacheAndAnalyzeSingleAudioCard(card);
+      if (audioRes.cached) cachedAudio++;
+      if (audioRes.analyzed) analyzedWaveforms++;
+    }
+
+    onProgress?.(i + 1, targets.length);
+  }
+
+  if (analyzedWaveforms > 0 || cachedImages > 0 || cachedAudio > 0) {
+    broadcastSyncUpdate('media-precached');
+  }
+
+  return { cachedImages, cachedAudio, analyzedWaveforms };
 }
