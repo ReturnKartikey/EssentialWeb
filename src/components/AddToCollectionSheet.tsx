@@ -26,11 +26,10 @@ export function AddToCollectionSheet({
   const [newColName, setNewColName] = useState('');
   const [showCreate, setShowCreate] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [prevOpen, setPrevOpen] = useState(false);
 
-  useScrollLock(open);
-
-  useEffect(() => {
-    if (!open) return;
+  if (open && !prevOpen) {
+    setPrevOpen(true);
     setSearch('');
     setShowCreate(false);
     setNewColName('');
@@ -59,7 +58,11 @@ export function AddToCollectionSheet({
     } else {
       setSelectedCols(new Set());
     }
-  }, [cardIds, cards, open, targetCollectionId]);
+  } else if (!open && prevOpen) {
+    setPrevOpen(false);
+  }
+
+  useScrollLock(open);
 
   useEffect(() => {
     if (!open) return;

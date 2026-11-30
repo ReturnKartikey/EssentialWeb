@@ -2,12 +2,11 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { useSync } from '@/components/SyncProvider';
+import { SelectMenu } from '@/components/SelectMenu';
 import { convertToWebP } from '@/lib/image-optimizer';
-import { uploadMediaToGcs } from '@/lib/firebase-upload';
-import { requestAudioAiAnalysis, requestNothingAiAnalysis } from '@/lib/nothing-cards';
-import { getSavedAiLanguage } from '@/lib/languages';
+import { analyzeAudioBlob } from '@/lib/audio-analysis';
+import { formatDurationMmSs } from '@/lib/formatters';
 import { extractImageFromDataTransfer } from '@/lib/clipboard';
-import { generateUuid } from '@/lib/uuid';
 import { useScrollLock } from '@/lib/useScrollLock';
 import type { CardType } from '@/types';
 
@@ -24,7 +23,7 @@ export function CreateNoteModal({
   defaultCollectionId = '',
   onClose,
 }: CreateNoteModalProps) {
-  const { user, collections, isOnline, createCard } = useSync();
+  const { collections, createCard } = useSync();
 
   const [tab, setTab] = useState<CaptureTab>('TEXT');
   const [title, setTitle] = useState('');
@@ -46,7 +45,12 @@ export function CreateNoteModal({
   const [audioBlob, setAudioBlob] = useState<Blob | null>(null);
   const [audioPreviewUrl, setAudioPreviewUrl] = useState<string | null>(null);
   const [audioDuration, setAudioDuration] = useState(0);
+  const [audioPeaks, setAudioPeaks] = useState<number[] | undefined>(undefined);
   const [recording, setRecording] = useState(false);
+  const [previewPlaying, setPreviewPlaying] = useState(false);
+  const [previewCurrentTime, setPreviewCurrentTime] = useState(0);
+  const [previewMuted, setPreviewMuted] = useState(false);
+  const previewAudioRef = useRef<HTMLAudioElement | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recordChunksRef = useRef<Blob[]>([]);
   const recordStartRef = useRef<number>(0);
@@ -56,11 +60,10 @@ export function CreateNoteModal({
   const [runAi, setRunAi] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [prevOpen, setPrevOpen] = useState(false);
 
-  useScrollLock(open);
-
-  useEffect(() => {
-    if (!open) return;
+  if (open && !prevOpen) {
+    setPrevOpen(true);
     setTab('TEXT');
     setTitle('');
     setContent('');
@@ -71,12 +74,38 @@ export function CreateNoteModal({
     setAudioBlob(null);
     setAudioPreviewUrl(null);
     setAudioDuration(0);
+    setAudioPeaks(undefined);
     setRecording(false);
+    setPreviewPlaying(false);
+    setPreviewCurrentTime(0);
+    setPreviewMuted(false);
     setSelectedColId(defaultCollectionId);
     setTagsInput('');
     setRunAi(true);
     setError(null);
-  }, [defaultCollectionId, open]);
+  } else if (!open && prevOpen) {
+    setPrevOpen(false);
+  }
+
+  useScrollLock(open);
+
+  useEffect(() => {
+    return () => {
+      if (audioPreviewUrl) URL.revokeObjectURL(audioPreviewUrl);
+    };
+  }, [audioPreviewUrl]);
+
+  const processSelectedImage = async (file: Blob) => {
+    try {
+      const { blob } = await convertToWebP(file, 1920, 0.85);
+      setImageBlob(blob);
+      const reader = new FileReader();
+      reader.onload = () => setImageDataUrl(String(reader.result));
+      reader.readAsDataURL(blob);
+    } catch {
+      setError('Could not process selected image file.');
+    }
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -102,18 +131,6 @@ export function CreateNoteModal({
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
   }, [onClose, open, submitting]);
-
-  const processSelectedImage = async (file: Blob) => {
-    try {
-      const { blob } = await convertToWebP(file, 1920, 0.85);
-      setImageBlob(blob);
-      const reader = new FileReader();
-      reader.onload = () => setImageDataUrl(String(reader.result));
-      reader.readAsDataURL(blob);
-    } catch {
-      setError('Could not process selected image file.');
-    }
-  };
 
   const handleFetchLinkPreview = async () => {
     const trimmed = linkUrl.trim();
@@ -144,6 +161,28 @@ export function CreateNoteModal({
     }
   };
 
+  const prepareAudioBlob = async (blob: Blob, fallbackSeconds = 0) => {
+    const nextUrl = URL.createObjectURL(blob);
+    setPreviewPlaying(false);
+    setPreviewCurrentTime(0);
+    setAudioBlob(blob);
+    setAudioPreviewUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return nextUrl;
+    });
+    if (fallbackSeconds > 0) {
+      setAudioDuration(fallbackSeconds);
+    }
+
+    const analyzed = await analyzeAudioBlob(blob, 24);
+    if (analyzed.duration > 0) {
+      setAudioDuration(analyzed.duration);
+    } else if (fallbackSeconds > 0) {
+      setAudioDuration(fallbackSeconds);
+    }
+    setAudioPeaks(analyzed.peaks);
+  };
+
   const startRecording = async () => {
     setError(null);
     try {
@@ -159,9 +198,7 @@ export function CreateNoteModal({
         stream.getTracks().forEach((t) => t.stop());
         const blob = new Blob(recordChunksRef.current, { type: recorder.mimeType || 'audio/ogg' });
         const dur = Math.max(1, Math.round((Date.now() - recordStartRef.current) / 1000));
-        setAudioBlob(blob);
-        setAudioDuration(dur);
-        setAudioPreviewUrl(URL.createObjectURL(blob));
+        void prepareAudioBlob(blob, dur);
       };
 
       mediaRecorderRef.current = recorder;
@@ -208,99 +245,15 @@ export function CreateNoteModal({
         .map((t) => t.trim().replace(/^#/, ''))
         .filter(Boolean);
 
-      let finalTitle = title.trim();
-      let finalSummary = content.trim() || linkPreview?.description || '';
-      let bulletPoints: string[] | undefined;
-      let bulletPointsTitle: string | undefined;
-      let infoExtract: Array<{ title: string; value: string }> | undefined;
-      let aiTags = parsedTags;
-      let transcript: string | undefined;
-      let generatedEvents: any[] | undefined;
-      let imageGcsKey: string | undefined;
-      let audioGcsKey: string | undefined;
-      let uploadedImageUrl: string | undefined;
-
-      const cardId = generateUuid();
-      const canCallCloud = Boolean(user && !user.isDemo && isOnline);
-
-      if (canCallCloud && user) {
-        if (imageBlob) {
-          const upImg = await uploadMediaToGcs({
-            nothingToken: 'SESSION_COOKIE',
-            userId: user.uuid,
-            fileBlob: imageBlob,
-            contentType: 'image/webp',
-            type: 'image',
-            cardId,
-          });
-          imageGcsKey = upImg.gcsKey;
-          uploadedImageUrl = upImg.downloadUrl;
-        }
-        if (audioBlob) {
-          const audioMime = audioBlob.type.includes('mp4')
-            ? 'audio/mp4'
-            : audioBlob.type.includes('wav')
-              ? 'audio/wav'
-              : 'audio/ogg';
-          const upAud = await uploadMediaToGcs({
-            nothingToken: 'SESSION_COOKIE',
-            userId: user.uuid,
-            fileBlob: audioBlob,
-            contentType: audioMime,
-            type: 'audio',
-            cardId,
-          });
-          audioGcsKey = upAud.gcsKey;
-        }
-
-        if (runAi) {
-          const lang = getSavedAiLanguage();
-          if (tab === 'AUDIO' && audioGcsKey) {
-            const ai = await requestAudioAiAnalysis({
-              token: 'SESSION_COOKIE',
-              s3FileKey: audioGcsKey,
-              imageS3FileKey: imageGcsKey,
-              audioDurationMs: Math.max(1000, audioDuration * 1000),
-              userText: content.trim() || finalTitle,
-              language: lang,
-            });
-            if (ai) {
-              finalTitle = finalTitle || ai.title || 'Voice Memo';
-              finalSummary = ai.summary || finalSummary;
-              bulletPoints = ai.bulletPoints;
-              bulletPointsTitle = ai.bulletPointsTitle;
-              transcript = ai.transcript;
-              if (ai.tags?.length) aiTags = Array.from(new Set([...aiTags, ...ai.tags]));
-              if (ai.events?.length) generatedEvents = ai.events;
-            }
-          } else {
-            const ai = await requestNothingAiAnalysis({
-              token: 'SESSION_COOKIE',
-              promptType: tab === 'LINK' ? 'SHARE_SHEET' : imageGcsKey ? 'IMG' : 'TEXT',
-              userText: content.trim() || finalTitle,
-              url: linkUrl.trim() || undefined,
-              linkPreviewMeta: linkPreview || undefined,
-              s3FileKey: imageGcsKey,
-              language: lang,
-            });
-            if (ai) {
-              finalTitle = finalTitle || ai.title || 'Essential Capture';
-              finalSummary = ai.summary || finalSummary;
-              bulletPoints = ai.bulletPoints;
-              bulletPointsTitle = ai.bulletPointsTitle;
-              infoExtract = ai.infoExtract;
-              if (ai.tags?.length) aiTags = Array.from(new Set([...aiTags, ...ai.tags]));
-              if (ai.events?.length) generatedEvents = ai.events;
-            }
-          }
-        }
-      }
-
+      const initialTitle = title.trim();
+      const initialSummary = content.trim() || linkPreview?.description || '';
       const cardType: CardType = tab;
+
+      // Persist immediately to Dexie & close composer without awaiting GCS/AI network latency
       await createCard({
         type: cardType,
         title:
-          finalTitle ||
+          initialTitle ||
           (tab === 'AUDIO'
             ? 'Voice Recording'
             : tab === 'IMAGE'
@@ -308,28 +261,22 @@ export function CreateNoteModal({
               : tab === 'LINK'
                 ? linkPreview?.title || linkUrl.trim()
                 : 'Quick Note'),
-        content: content.trim() || linkPreview?.description || finalTitle,
-        summary: finalSummary || linkPreview?.description,
-        imageUrl: uploadedImageUrl || linkPreview?.preview,
+        content: content.trim() || linkPreview?.description || initialTitle,
+        summary: initialSummary || linkPreview?.description,
+        imageUrl: linkPreview?.preview,
         cachedImageUrl: imageDataUrl || undefined,
-        imageBlob: imageGcsKey ? undefined : imageBlob || undefined,
+        imageBlob: imageBlob || undefined,
         imageMimeType: 'image/webp',
-        imageGcsKey,
-        audioBlob: audioGcsKey ? undefined : audioBlob || undefined,
+        audioBlob: audioBlob || undefined,
         audioMimeType: audioBlob?.type.includes('mp4')
           ? 'audio/mp4'
           : audioBlob?.type.includes('wav')
             ? 'audio/wav'
             : 'audio/ogg',
         audioDuration,
-        audioGcsKey,
-        audioTranscript: transcript,
+        audioPeaks,
         collectionIds: selectedColId ? [selectedColId] : undefined,
-        tags: aiTags,
-        bulletPoints,
-        bulletPointsTitle,
-        infoExtract,
-        events: generatedEvents,
+        tags: parsedTags,
         linkUrl: tab === 'LINK' ? linkUrl.trim() : undefined,
         linkMeta: linkPreview || undefined,
         captureFrom:
@@ -340,7 +287,7 @@ export function CreateNoteModal({
               : tab === 'LINK'
                 ? 'share_sheet'
                 : 'web.essential.space',
-        runAiOnSync: runAi && !canCallCloud,
+        runAiOnSync: runAi,
       });
 
       onClose();
@@ -363,17 +310,12 @@ export function CreateNoteModal({
     >
       <div className="animate-essential-in w-full max-w-[620px] rounded-[28px] bg-surface-card p-space-lg sm:p-space-xl">
         <div className="mb-5 flex items-center justify-between">
-          <div>
-            <p className="font-ndot text-badge-mono tracking-[0.22em] text-text-secondary">
-              NEW CAPTURE
-            </p>
-            <h2
-              id="create-capture-title"
-              className="mt-1 font-headline-lg text-2xl text-text-primary"
-            >
-              Add to Essential Space
-            </h2>
-          </div>
+          <h2
+            id="create-capture-title"
+            className="font-headline-lg text-2xl text-text-primary"
+          >
+            Add to Essential Space
+          </h2>
 
           <button
             type="button"
@@ -388,8 +330,15 @@ export function CreateNoteModal({
         <div
           role="tablist"
           aria-label="Capture type"
-          className="mb-5 grid grid-cols-4 gap-1.5 rounded-full bg-canvas p-1"
+          className="relative mb-5 grid grid-cols-4 rounded-full bg-canvas p-1"
         >
+          <span
+            aria-hidden="true"
+            style={{
+              transform: `translate3d(${(['TEXT', 'IMAGE', 'AUDIO', 'LINK'].indexOf(tab)) * 100}%, 0, 0)`,
+            }}
+            className="pointer-events-none absolute bottom-1 left-1 top-1 w-[calc(25%-2px)] rounded-full bg-surface-subtle transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none"
+          />
           {(
             [
               ['TEXT', 'Note', 'notes'],
@@ -404,9 +353,9 @@ export function CreateNoteModal({
               role="tab"
               aria-selected={tab === key}
               onClick={() => setTab(key)}
-              className={`essential-focus flex h-9 items-center justify-center gap-1.5 rounded-full font-label-btn text-xs transition-colors ${
+              className={`essential-focus relative z-10 flex h-9 items-center justify-center gap-1.5 rounded-full font-label-btn text-xs transition-colors duration-200 active:scale-[0.97] ${
                 tab === key
-                  ? 'bg-surface-subtle text-text-primary'
+                  ? 'text-text-primary'
                   : 'text-text-secondary hover:text-text-primary'
               }`}
             >
@@ -475,11 +424,11 @@ export function CreateNoteModal({
                 Screenshot or Photo (browse or Ctrl+V to paste)
               </label>
               {imageDataUrl ? (
-                <div className="relative overflow-hidden rounded-[20px] bg-canvas">
+                <div className="relative mx-auto w-fit max-w-full overflow-hidden rounded-[20px]">
                   <img
                     src={imageDataUrl}
                     alt="Selected capture"
-                    className="max-h-56 w-full object-contain"
+                    className="block max-h-64 w-auto max-w-full object-contain"
                   />
                   <button
                     type="button"
@@ -488,7 +437,7 @@ export function CreateNoteModal({
                       setImageBlob(null);
                       setImageDataUrl(null);
                     }}
-                    className="essential-focus absolute right-2 top-2 flex h-8 w-8 items-center justify-center rounded-full bg-canvas/85 text-text-primary"
+                    className="essential-focus absolute right-2.5 top-2.5 flex h-8 w-8 items-center justify-center rounded-full bg-surface-card/85 text-text-primary transition-colors hover:bg-surface-subtle"
                   >
                     <span className="material-symbols-outlined text-[16px]">close</span>
                   </button>
@@ -550,9 +499,7 @@ export function CreateNoteModal({
                     onChange={(e) => {
                       const f = e.target.files?.[0];
                       if (f) {
-                        setAudioBlob(f);
-                        setAudioPreviewUrl(URL.createObjectURL(f));
-                        setAudioDuration(10);
+                        void prepareAudioBlob(f, 0);
                       }
                     }}
                   />
@@ -560,8 +507,155 @@ export function CreateNoteModal({
               </div>
 
               {audioPreviewUrl && (
-                <audio controls src={audioPreviewUrl} className="mt-4 w-full" />
+                <div className="mt-4 space-y-3">
+                  {audioPeaks && audioPeaks.length > 0 && (
+                    <div className="flex items-center justify-between gap-3 rounded-[16px] bg-canvas/55 px-3.5 py-2.5">
+                      <div className="flex h-6 flex-1 items-center gap-[3px]" aria-hidden="true">
+                        {audioPeaks.map((peak, i) => (
+                          <span
+                            key={i}
+                            className="flex-1 rounded-full bg-text-primary/80"
+                            style={{ height: `${Math.max(4, Math.round(peak * 22))}px` }}
+                          />
+                        ))}
+                      </div>
+                      <span className="font-meta-mono text-meta-mono text-text-secondary tabular-nums">
+                        {formatDurationMmSs(audioDuration)}
+                      </span>
+                    </div>
+                  )}
+
+                  <audio
+                    ref={previewAudioRef}
+                    src={audioPreviewUrl}
+                    muted={previewMuted}
+                    onTimeUpdate={(e) => setPreviewCurrentTime(e.currentTarget.currentTime)}
+                    onLoadedMetadata={(e) => {
+                      const dur = e.currentTarget.duration;
+                      if (Number.isFinite(dur) && dur > 0 && !audioDuration) {
+                        setAudioDuration(Number(dur.toFixed(1)));
+                      }
+                    }}
+                    onEnded={() => {
+                      setPreviewPlaying(false);
+                      setPreviewCurrentTime(0);
+                    }}
+                    className="hidden"
+                  />
+
+                  <div className="flex h-14 items-center gap-3 rounded-full bg-surface-card px-2.5">
+                    <button
+                      type="button"
+                      aria-label={previewPlaying ? 'Pause voice preview' : 'Play voice preview'}
+                      onClick={() => {
+                        const el = previewAudioRef.current;
+                        if (!el) return;
+                        if (el.paused) {
+                          void el.play();
+                          setPreviewPlaying(true);
+                        } else {
+                          el.pause();
+                          setPreviewPlaying(false);
+                        }
+                      }}
+                      className="essential-focus flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-text-primary text-canvas transition-transform duration-150 active:scale-[0.95]"
+                    >
+                      <span className="material-symbols-outlined material-symbols-filled text-[20px]">
+                        {previewPlaying ? 'pause' : 'play_arrow'}
+                      </span>
+                    </button>
+
+                    <span className="shrink-0 font-meta-mono text-xs text-text-secondary tabular-nums">
+                      {formatDurationMmSs(previewCurrentTime)} / {formatDurationMmSs(audioDuration)}
+                    </span>
+
+                    <div className="relative flex flex-1 items-center">
+                      <div className="h-1 w-full overflow-hidden rounded-full bg-surface-subtle">
+                        <div
+                          className="h-full rounded-full bg-text-primary transition-[width] duration-100"
+                          style={{
+                            width: `${Math.min(
+                              100,
+                              audioDuration > 0 ? (previewCurrentTime / audioDuration) * 100 : 0
+                            )}%`,
+                          }}
+                        />
+                      </div>
+                      <input
+                        type="range"
+                        aria-label="Seek voice memo preview"
+                        min={0}
+                        max={Math.max(audioDuration, 0.1)}
+                        step={0.1}
+                        value={previewCurrentTime}
+                        onChange={(e) => {
+                          const t = Number(e.target.value);
+                          setPreviewCurrentTime(t);
+                          if (previewAudioRef.current) {
+                            previewAudioRef.current.currentTime = t;
+                          }
+                        }}
+                        className="absolute inset-0 h-6 w-full cursor-pointer opacity-0"
+                      />
+                    </div>
+
+                    <button
+                      type="button"
+                      aria-label={previewMuted ? 'Unmute voice preview' : 'Mute voice preview'}
+                      onClick={() => setPreviewMuted((m) => !m)}
+                      className="essential-focus flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-text-secondary transition-colors hover:bg-surface-subtle hover:text-text-primary"
+                    >
+                      <span className="material-symbols-outlined text-[18px]">
+                        {previewMuted ? 'volume_off' : 'volume_up'}
+                      </span>
+                    </button>
+                  </div>
+                </div>
               )}
+
+              {/* Optional Context Photo combined with Voice Memo (Essential Key pattern) */}
+              <div className="mt-4 border-t border-surface-card pt-3">
+                {imageDataUrl ? (
+                  <div className="flex items-center justify-between gap-3 rounded-[14px] bg-surface-card p-2">
+                    <div className="flex items-center gap-3">
+                      <img
+                        src={imageDataUrl}
+                        alt="Voice context photo"
+                        className="h-12 w-12 rounded-[10px] object-cover"
+                      />
+                      <span className="font-body-sm text-body-sm text-text-primary">
+                        Context photo attached
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setImageBlob(null);
+                        setImageDataUrl(null);
+                      }}
+                      className="essential-focus rounded-full bg-surface-subtle px-3 py-1 font-label-btn text-xs text-text-secondary hover:text-text-primary"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                ) : (
+                  <label className="essential-focus inline-flex cursor-pointer items-center gap-2 rounded-full bg-surface-card px-3.5 py-1.5 font-label-btn text-xs text-text-secondary transition-colors hover:text-text-primary">
+                    <span className="material-symbols-outlined text-[16px]">
+                      add_photo_alternate
+                    </span>
+                    <span>Attach context photo (optional)</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="sr-only"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) void processSelectedImage(f);
+                      }}
+                    />
+                  </label>
+                )}
+              </div>
             </div>
           )}
 
@@ -607,19 +701,22 @@ export function CreateNoteModal({
               >
                 Collection
               </label>
-              <select
+              <SelectMenu
                 id="capture-col-select"
+                ariaLabel="Collection"
                 value={selectedColId}
-                onChange={(e) => setSelectedColId(e.target.value)}
-                className="essential-focus h-11 w-full rounded-full bg-surface-subtle px-5 font-label-btn text-xs text-text-primary"
-              >
-                <option value="">No collection</option>
-                {collections.map((c) => (
-                  <option key={c.collectionId} value={c.collectionId}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
+                onChange={setSelectedColId}
+                variant="subtle"
+                size="lg"
+                fullWidth
+                options={[
+                  { value: '', label: 'No collection' },
+                  ...collections.map((c) => ({
+                    value: c.collectionId,
+                    label: c.name,
+                  })),
+                ]}
+              />
             </div>
 
             <div>
@@ -649,7 +746,7 @@ export function CreateNoteModal({
                 onChange={(e) => setRunAi(e.target.checked)}
                 className="h-4 w-4 accent-text-primary"
               />
-              <span>Analyze & summarize with Nothing AI</span>
+              <span>Analyze &amp; summarize with AI</span>
             </label>
 
             <button
@@ -657,7 +754,7 @@ export function CreateNoteModal({
               disabled={submitting}
               className="essential-focus h-12 rounded-full bg-text-primary px-6 font-label-btn text-label-btn text-on-primary active:scale-[0.98] disabled:opacity-45"
             >
-              {submitting ? 'Saving...' : isOnline ? 'Save & Sync' : 'Queue offline'}
+              {submitting ? 'Saving...' : 'Save'}
             </button>
           </div>
         </form>

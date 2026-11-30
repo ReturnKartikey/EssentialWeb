@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { useSync } from '@/components/SyncProvider';
+import { SelectMenu } from '@/components/SelectMenu';
 import { generateUuid } from '@/lib/uuid';
 import { useScrollLock } from '@/lib/useScrollLock';
 
@@ -41,31 +42,40 @@ export function CreateTaskModal({
   defaultIsEvent = false,
   onClose,
 }: CreateTaskModalProps) {
-  const { collections, createCard, isOnline } = useSync();
+  const { collections, createCard } = useSync();
 
   const [objective, setObjective] = useState('');
   const [contextNotes, setContextNotes] = useState('');
   const [locationName, setLocationName] = useState('');
   const [dateChip, setDateChip] = useState<DateChip>('today');
-  const [customDateTime, setCustomDateTime] = useState('');
+  const [customDateTime, setCustomDateTime] = useState(() =>
+    new Date(Date.now() + 24 * 3600 * 1000).toISOString().slice(0, 16)
+  );
   const [cadence, setCadence] = useState<'Once' | 'Daily' | 'Weekly'>('Once');
   const [selectedColId, setSelectedColId] = useState<string>('');
   const [isEvent, setIsEvent] = useState(defaultIsEvent);
   const [saving, setSaving] = useState(false);
+  const [prevOpen, setPrevOpen] = useState(false);
 
-  useScrollLock(open);
-
-  useEffect(() => {
-    if (!open) return;
+  if (open && !prevOpen) {
+    setPrevOpen(true);
     setObjective('');
     setContextNotes('');
     setLocationName('');
     setDateChip('today');
     setIsEvent(defaultIsEvent);
     setSelectedColId('');
-    const tomorrow = new Date(Date.now() + 24 * 3600 * 1000);
-    setCustomDateTime(tomorrow.toISOString().slice(0, 16));
-  }, [defaultIsEvent, open]);
+  } else if (!open && prevOpen) {
+    setPrevOpen(false);
+  }
+
+  useEffect(() => {
+    if (!open) return;
+    const tomorrow = new Date(Date.now() + 24 * 3600 * 1000).toISOString().slice(0, 16);
+    queueMicrotask(() => setCustomDateTime(tomorrow));
+  }, [open]);
+
+  useScrollLock(open);
 
   const handleSave = async () => {
     const title = objective.trim();
@@ -134,24 +144,16 @@ export function CreateTaskModal({
       }}
     >
       <div className="animate-essential-in w-full max-w-[640px] rounded-[28px] bg-surface-card p-space-lg sm:p-space-xl">
-        <div className="mb-6 flex items-center justify-between">
-          <div>
-            <p className="font-ndot text-badge-mono tracking-[0.22em] text-text-secondary">
-              ESSENTIAL {isEvent ? 'EVENT' : 'TASK'}
-            </p>
-            <h2
-              id="create-task-title"
-              className="mt-1 font-headline-lg text-2xl text-text-primary"
-            >
-              {isEvent ? 'Schedule event' : 'Create task'}
-            </h2>
-          </div>
+        <div className="mb-6 flex items-center justify-between gap-3">
+          <h2 id="create-task-title" className="font-headline-lg text-2xl text-text-primary">
+            {isEvent ? 'Schedule event' : 'Create task'}
+          </h2>
 
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => setIsEvent((prev) => !prev)}
-              className="essential-focus rounded-full bg-surface-subtle px-3.5 py-1.5 font-label-btn text-xs text-text-primary"
+              className="essential-focus h-9 rounded-full bg-surface-subtle px-4 font-label-btn text-xs text-text-primary transition-colors hover:bg-surface-container-highest"
             >
               {isEvent ? 'Switch to Task' : 'Mark as Event'}
             </button>
@@ -159,7 +161,7 @@ export function CreateTaskModal({
               type="button"
               aria-label="Close create task modal"
               onClick={onClose}
-              className="essential-focus flex h-9 w-9 items-center justify-center rounded-full bg-surface-subtle text-text-secondary hover:text-text-primary"
+              className="essential-focus flex h-9 w-9 items-center justify-center rounded-full bg-surface-subtle text-text-secondary transition-colors hover:text-text-primary"
             >
               <span className="material-symbols-outlined text-[18px]">close</span>
             </button>
@@ -171,12 +173,12 @@ export function CreateTaskModal({
             e.preventDefault();
             void handleSave();
           }}
-          className="space-y-space-md"
+          className="space-y-4"
         >
           <div>
             <label
               htmlFor="task-objective-input"
-              className="mb-2 block font-section-label text-section-label uppercase text-text-secondary"
+              className="mb-2 block px-1 font-section-label text-section-label uppercase text-text-secondary"
             >
               Objective
             </label>
@@ -192,14 +194,14 @@ export function CreateTaskModal({
               }
               value={objective}
               onChange={(e) => setObjective(e.target.value)}
-              className="essential-focus h-[52px] w-full rounded-full bg-surface-subtle px-6 font-body-md text-base text-text-primary placeholder-text-tertiary sm:text-body-md"
+              className="essential-focus h-[50px] w-full rounded-full bg-surface-subtle px-5 font-body-md text-base text-text-primary placeholder-text-tertiary sm:text-body-md"
             />
           </div>
 
           <div>
             <label
               htmlFor="task-context-input"
-              className="mb-2 block font-section-label text-section-label uppercase text-text-secondary"
+              className="mb-2 block px-1 font-section-label text-section-label uppercase text-text-secondary"
             >
               Context & Notes
             </label>
@@ -209,7 +211,7 @@ export function CreateTaskModal({
               placeholder="Optional checklist context, booking reference, or location notes..."
               value={contextNotes}
               onChange={(e) => setContextNotes(e.target.value)}
-              className="essential-focus w-full rounded-[24px] bg-surface-subtle p-space-md font-body-md text-base text-text-primary placeholder-text-tertiary sm:text-body-md"
+              className="essential-focus w-full rounded-[24px] bg-surface-subtle px-5 py-3.5 font-body-md text-base text-text-primary placeholder-text-tertiary sm:text-body-md"
             />
           </div>
 
@@ -217,7 +219,7 @@ export function CreateTaskModal({
             <div>
               <label
                 htmlFor="event-location-input"
-                className="mb-2 block font-section-label text-section-label uppercase text-text-secondary"
+                className="mb-2 block px-1 font-section-label text-section-label uppercase text-text-secondary"
               >
                 Location (optional)
               </label>
@@ -227,13 +229,13 @@ export function CreateTaskModal({
                 placeholder="Vagator, Goa"
                 value={locationName}
                 onChange={(e) => setLocationName(e.target.value)}
-                className="essential-focus h-[52px] w-full rounded-full bg-surface-subtle px-6 font-body-md text-base text-text-primary placeholder-text-tertiary sm:text-body-md"
+                className="essential-focus h-[50px] w-full rounded-full bg-surface-subtle px-5 font-body-md text-base text-text-primary placeholder-text-tertiary sm:text-body-md"
               />
             </div>
           )}
 
           <div>
-            <span className="mb-2 block font-section-label text-section-label uppercase text-text-secondary">
+            <span className="mb-2 block px-1 font-section-label text-section-label uppercase text-text-secondary">
               Due Date & Time
             </span>
             <div className="flex flex-wrap gap-space-sm">
@@ -249,7 +251,7 @@ export function CreateTaskModal({
                   key={key}
                   type="button"
                   onClick={() => setDateChip(key)}
-                  className={`essential-focus h-9 rounded-full px-4 font-label-btn text-xs ${
+                  className={`essential-focus h-9 rounded-full px-4 font-label-btn text-xs transition-colors ${
                     dateChip === key
                       ? 'bg-text-primary text-on-primary'
                       : 'bg-surface-subtle text-text-secondary hover:text-text-primary'
@@ -276,9 +278,9 @@ export function CreateTaskModal({
             )}
           </div>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:items-end">
             <div>
-              <span className="mb-2 block font-section-label text-section-label uppercase text-text-secondary">
+              <span className="mb-2 block px-1 font-section-label text-section-label uppercase text-text-secondary">
                 Reminder Cadence
               </span>
               <div className="flex gap-1.5">
@@ -287,10 +289,10 @@ export function CreateTaskModal({
                     key={item}
                     type="button"
                     onClick={() => setCadence(item)}
-                    className={`essential-focus h-9 flex-1 rounded-full font-label-btn text-xs ${
+                    className={`essential-focus h-9 flex-1 rounded-full font-label-btn text-xs transition-colors ${
                       cadence === item
                         ? 'bg-text-primary text-on-primary'
-                        : 'bg-surface-subtle text-text-secondary'
+                        : 'bg-surface-subtle text-text-secondary hover:text-text-primary'
                     }`}
                   >
                     {item}
@@ -302,45 +304,34 @@ export function CreateTaskModal({
             <div>
               <label
                 htmlFor="task-collection-select"
-                className="mb-2 block font-section-label text-section-label uppercase text-text-secondary"
+                className="mb-2 block px-1 font-section-label text-section-label uppercase text-text-secondary"
               >
                 Collection Space
               </label>
-              <select
+              <SelectMenu
                 id="task-collection-select"
+                ariaLabel="Collection space"
                 value={selectedColId}
-                onChange={(e) => setSelectedColId(e.target.value)}
-                className="essential-focus h-9 w-full rounded-full bg-surface-subtle px-4 font-label-btn text-xs text-text-primary"
-              >
-                <option value="">No collection</option>
-                {collections.map((c) => (
-                  <option key={c.collectionId} value={c.collectionId}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
+                onChange={setSelectedColId}
+                variant="subtle"
+                size="md"
+                fullWidth
+                options={[
+                  { value: '', label: 'No collection' },
+                  ...collections.map((c) => ({
+                    value: c.collectionId,
+                    label: c.name,
+                  })),
+                ]}
+              />
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-surface-subtle pt-5">
-            <div className="flex items-center gap-3 font-meta-mono text-badge-mono text-text-tertiary">
-              <span>ESC DISCARD</span>
-              <span>·</span>
-              <span>⌘ + ↵ SAVE</span>
-              <span className="inline-flex items-center gap-1.5 text-text-secondary">
-                <span
-                  className={`h-1.5 w-1.5 rounded-full ${
-                    isOnline ? 'bg-text-primary' : 'bg-accent-red'
-                  }`}
-                />
-                SPACE DAEMON: {isOnline ? 'LIVE' : 'QUEUED'}
-              </span>
-            </div>
-
+          <div className="flex items-center justify-end border-t border-surface-subtle pt-5">
             <button
               type="submit"
               disabled={saving || !objective.trim()}
-              className="essential-focus h-12 rounded-full bg-text-primary px-6 font-label-btn text-label-btn text-on-primary active:scale-[0.98] disabled:opacity-45"
+              className="essential-focus h-11 rounded-full bg-text-primary px-6 font-label-btn text-label-btn text-on-primary transition-transform active:scale-[0.98] disabled:opacity-45"
             >
               {saving ? 'Saving...' : isEvent ? 'Schedule event' : 'Create task'}
             </button>
