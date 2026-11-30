@@ -11,6 +11,15 @@ import {
   formatDurationMmSs,
   getCardSourceBadge,
 } from '@/lib/formatters';
+import {
+  cardToMarkdown,
+  exportCardAsPdf,
+  exportCardAsPng,
+  parseTimestampToSeconds,
+  sanitizeFilename,
+  triggerFileDownload,
+} from '@/lib/export-utils';
+import { analyzeAudioBlob, resampleWaveformPeaks } from '@/lib/audio-analysis';
 import { getSafeExternalUrl, isSafeHttpUrl } from '@/lib/security';
 import { generateUuid } from '@/lib/uuid';
 import { useScrollLock } from '@/lib/useScrollLock';
@@ -33,6 +42,7 @@ export function NoteDetailView({
     cards,
     collections,
     updateCard,
+    reanalyzeCardWithAi,
     toggleTodo,
     trashCards,
     restoreCards,
@@ -45,13 +55,20 @@ export function NoteDetailView({
     [cardId, cards]
   );
 
-  const [editing, setEditing] = useState(false);
-  const [draftTitle, setDraftTitle] = useState('');
-  const [draftSummary, setDraftSummary] = useState('');
-  const [draftContent, setDraftContent] = useState('');
-  const [draftTags, setDraftTags] = useState('');
+  const [draftTitle, setDraftTitle] = useState(() => card?.title || '');
+  const [draftSummary, setDraftSummary] = useState(() => card?.summary || '');
+  const [draftContent, setDraftContent] = useState(() => card?.content || '');
+  const [draftTags, setDraftTags] = useState(() => (card?.tags || []).join(', '));
+  const [editingTags, setEditingTags] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [reanalyzing, setReanalyzing] = useState(false);
   const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
+
+  const [shareMenuOpen, setShareMenuOpen] = useState(false);
+  const [sharingImage, setSharingImage] = useState(false);
+  const shareMenuRef = useRef<HTMLDivElement>(null);
+  const shareOptionRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const titleInputRef = useRef<HTMLTextAreaElement>(null);
 
   const [newTaskText, setNewTaskText] = useState('');
   const [copiedField, setCopiedField] = useState<'body' | 'transcript' | 'link' | null>(null);
@@ -66,45 +83,95 @@ export function NoteDetailView({
   useScrollLock(lightboxOpen);
 
   const audioRef = useRef<HTMLAudioElement>(null);
+  const waveformScrubRef = useRef<HTMLDivElement>(null);
   const [audioSrc, setAudioSrc] = useState<string | null>(null);
   const [audioPlaying, setAudioPlaying] = useState(false);
   const [audioCurrentTime, setAudioCurrentTime] = useState(0);
   const [audioDuration, setAudioDuration] = useState(0);
+  const [audioPeaks, setAudioPeaks] = useState<number[] | undefined>(undefined);
   const [audioLoadError, setAudioLoadError] = useState(false);
+  const [scrubbingWave, setScrubbingWave] = useState(false);
 
-  useEffect(() => {
-    if (!card) return;
+  const cardSyncStamp = card ? `${card.cardId}:${card.updateTime}` : '';
+  const [prevCardSyncStamp, setPrevCardSyncStamp] = useState<string>(cardSyncStamp);
+  if (card && cardSyncStamp !== prevCardSyncStamp) {
+    setPrevCardSyncStamp(cardSyncStamp);
     setDraftTitle(card.title || '');
     setDraftSummary(card.summary || '');
     setDraftContent(card.content || '');
     setDraftTags((card.tags || []).join(', '));
-    setEditing(false);
+    setEditingTags(false);
     setSaveFeedback(null);
-  }, [card?.cardId]);
+  }
 
-  useEffect(() => {
+  const audioKey = card?.audio
+    ? `${card.cardId}:${card.audio.audioUri || ''}:${card.audio.duration || 0}`
+    : '';
+  const [prevAudioKey, setPrevAudioKey] = useState(audioKey);
+  if (audioKey !== prevAudioKey) {
+    setPrevAudioKey(audioKey);
     if (!card?.audio) {
       setAudioSrc(null);
-      return;
+      setAudioPeaks(undefined);
+    } else {
+      setAudioDuration(card.audio.duration || 0);
+      setAudioPeaks(card.audio.peaks);
+      setAudioCurrentTime(0);
+      setAudioPlaying(false);
+      setAudioLoadError(false);
     }
+  }
+
+  useEffect(() => {
+    const targetCard = card;
+    if (!targetCard?.audio) return;
 
     let cancelled = false;
     let objectUrl: string | null = null;
-    setAudioDuration(card.audio.duration || 0);
-    setAudioCurrentTime(0);
-    setAudioPlaying(false);
-    setAudioLoadError(false);
 
     async function loadAudio() {
-      const cached = await getCachedMediaBlob(`${card!.cardId}:audio`);
+      const activeCard = targetCard!;
+      const cached = await getCachedMediaBlob(`${activeCard.cardId}:audio`);
       if (cached?.blob && !cancelled) {
         objectUrl = URL.createObjectURL(cached.blob);
         setAudioSrc(objectUrl);
+
+        if (cached.peaks?.length && !activeCard.audio?.peaks?.length) {
+          setAudioPeaks(cached.peaks);
+          await updateDbCard(activeCard.cardId, {
+            audio: {
+              ...activeCard.audio,
+              peaks: cached.peaks,
+              duration: activeCard.audio?.duration || cached.duration,
+            },
+          });
+        } else if (!cached.peaks?.length && !activeCard.audio?.peaks?.length) {
+          const analyzed = await analyzeAudioBlob(cached.blob, 24);
+          if (!cancelled && (analyzed.peaks?.length || analyzed.duration > 0)) {
+            const nextPeaks = analyzed.peaks;
+            const nextDur = activeCard.audio?.duration || analyzed.duration;
+            if (nextPeaks?.length) setAudioPeaks(nextPeaks);
+            if (nextDur) setAudioDuration(nextDur);
+            await cacheMediaBlob({
+              ...cached,
+              peaks: nextPeaks,
+              duration: nextDur,
+              updatedAt: Date.now(),
+            });
+            await updateDbCard(activeCard.cardId, {
+              audio: {
+                ...activeCard.audio,
+                peaks: nextPeaks,
+                duration: nextDur,
+              },
+            });
+          }
+        }
         return;
       }
 
-      if (card!.audio?.audioUri && isSafeHttpUrl(card!.audio.audioUri) && !cancelled) {
-        setAudioSrc(card!.audio.audioUri);
+      if (activeCard.audio?.audioUri && isSafeHttpUrl(activeCard.audio.audioUri) && !cancelled) {
+        setAudioSrc(activeCard.audio.audioUri);
       }
     }
 
@@ -114,7 +181,7 @@ export function NoteDetailView({
       cancelled = true;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [card?.cardId, card?.audio?.audioUri, card?.audio?.duration]);
+  }, [card]);
 
   useEffect(() => {
     if (!lightboxOpen) return;
@@ -124,6 +191,24 @@ export function NoteDetailView({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [lightboxOpen]);
+
+  useEffect(() => {
+    if (!shareMenuOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (shareMenuRef.current && !shareMenuRef.current.contains(e.target as Node)) {
+        setShareMenuOpen(false);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShareMenuOpen(false);
+    };
+    window.addEventListener('mousedown', handleOutside);
+    window.addEventListener('keydown', handleEsc);
+    return () => {
+      window.removeEventListener('mousedown', handleOutside);
+      window.removeEventListener('keydown', handleEsc);
+    };
+  }, [shareMenuOpen]);
 
   if (!card) {
     return (
@@ -158,8 +243,30 @@ export function NoteDetailView({
         : [];
   const cardCollections = collections.filter((c) => cardCollectionIds.includes(c.collectionId));
 
+  const normalizedCardTags = (card.tags || [])
+    .map((t) => t.trim().replace(/^#/, ''))
+    .filter(Boolean)
+    .join(', ');
+  const normalizedDraftTags = draftTags
+    .split(',')
+    .map((t) => t.trim().replace(/^#/, ''))
+    .filter(Boolean)
+    .join(', ');
+  const hasTextChanges =
+    (draftTitle.trim() || 'Untitled Capture') !== (card.title?.trim() || 'Untitled Capture') ||
+    draftSummary !== (card.summary || '') ||
+    draftContent !== (card.content || '') ||
+    normalizedDraftTags !== normalizedCardTags;
+
+  const autoResizeTextarea = (el: HTMLTextAreaElement | null) => {
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight}px`;
+  };
+
   const handleSaveEdit = async (e?: React.FormEvent) => {
     e?.preventDefault();
+    if (saving) return;
     setSaving(true);
     setSaveFeedback(null);
 
@@ -180,15 +287,14 @@ export function NoteDetailView({
     );
 
     setSaving(false);
+    setEditingTags(false);
     if (res.conflict) {
       setSaveFeedback('Remote edits on your phone conflict with these changes.');
     } else if (!res.success) {
       setSaveFeedback('Saved locally in queue — will sync automatically.');
-      setEditing(false);
     } else {
-      setSaveFeedback('Synced cleanly.');
-      setEditing(false);
-      window.setTimeout(() => setSaveFeedback(null), 2400);
+      setSaveFeedback('Saved.');
+      window.setTimeout(() => setSaveFeedback(null), 2000);
     }
   };
 
@@ -240,6 +346,9 @@ export function NoteDetailView({
         const res = await fetch(`/api/proxy?url=${encodeURIComponent(freshUrl)}`);
         if (res.ok) {
           const blob = await res.blob();
+          const analyzed = await analyzeAudioBlob(blob, 24);
+          if (analyzed.peaks?.length) setAudioPeaks(analyzed.peaks);
+          if (analyzed.duration > 0) setAudioDuration(analyzed.duration);
           await cacheMediaBlob({
             key: `${card.cardId}:audio`,
             cardId: card.cardId,
@@ -247,7 +356,17 @@ export function NoteDetailView({
             blob,
             mimeType: blob.type || 'audio/wav',
             remoteUrl: freshUrl,
+            peaks: analyzed.peaks,
+            duration: analyzed.duration || card.audio?.duration,
             updatedAt: Date.now(),
+          });
+          await updateDbCard(card.cardId, {
+            audio: {
+              ...card.audio,
+              audioUri: freshUrl,
+              peaks: analyzed.peaks || card.audio?.peaks,
+              duration: card.audio?.duration || analyzed.duration,
+            },
           });
         }
       } catch {}
@@ -287,6 +406,57 @@ export function NoteDetailView({
     a.click();
   };
 
+  const handleReanalyze = async (customPrompt?: string) => {
+    if (reanalyzing) return;
+    setReanalyzing(true);
+    setSaveFeedback(null);
+    const res = await reanalyzeCardWithAi(card.cardId, customPrompt);
+    setReanalyzing(false);
+    if (res.success) {
+      setSaveFeedback('AI analysis updated.');
+      window.setTimeout(() => setSaveFeedback(null), 2600);
+    } else {
+      setSaveFeedback(res.error || 'Could not re-analyze capture.');
+    }
+  };
+
+  const handleExportMarkdown = () => {
+    setShareMenuOpen(false);
+    triggerFileDownload(
+      `${sanitizeFilename(card.title || 'capture')}.md`,
+      cardToMarkdown(card),
+      'text/markdown;charset=utf-8'
+    );
+  };
+
+  const handleShareImage = async () => {
+    if (sharingImage) return;
+    setShareMenuOpen(false);
+    setSharingImage(true);
+    try {
+      await exportCardAsPng(card, resolvedImageSrc);
+      setSaveFeedback('Card image exported.');
+      window.setTimeout(() => setSaveFeedback(null), 2200);
+    } finally {
+      setSharingImage(false);
+    }
+  };
+
+  const handleSharePdf = () => {
+    setShareMenuOpen(false);
+    exportCardAsPdf(card, resolvedImageSrc);
+  };
+
+  const handleShareMenuKeyDown = (e: React.KeyboardEvent, idx: number) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      shareOptionRefs.current[(idx + 1) % 3]?.focus();
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      shareOptionRefs.current[(idx + 2) % 3]?.focus();
+    }
+  };
+
   return (
     <section className="mx-auto w-full max-w-[1280px] px-6 pb-32 pt-space-lg lg:px-margin">
       {/* Header Toolbar */}
@@ -321,6 +491,112 @@ export function NoteDetailView({
         </div>
 
         <div className="flex flex-wrap items-center gap-space-sm">
+          <button
+            type="button"
+            disabled={reanalyzing}
+            onClick={() => void handleReanalyze()}
+            className="essential-focus flex h-9 items-center gap-1.5 rounded-full bg-surface-card px-4 font-label-btn text-xs text-text-primary transition-colors hover:bg-surface-subtle disabled:opacity-50"
+          >
+            <span
+              className={`material-symbols-outlined text-[16px] ${
+                reanalyzing ? 'animate-spin' : ''
+              }`}
+            >
+              auto_awesome
+            </span>
+            <span>{reanalyzing ? 'Analyzing...' : 'Re-analyze AI'}</span>
+          </button>
+
+          <div ref={shareMenuRef} className="relative">
+            <button
+              type="button"
+              disabled={sharingImage}
+              aria-haspopup="menu"
+              aria-expanded={shareMenuOpen}
+              aria-label="Share capture"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                setShareMenuOpen((prev) => !prev);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  setShareMenuOpen((prev) => !prev);
+                } else if (e.key === 'ArrowDown') {
+                  e.preventDefault();
+                  setShareMenuOpen(true);
+                  window.setTimeout(() => shareOptionRefs.current[0]?.focus(), 20);
+                }
+              }}
+              className={`essential-focus flex h-9 items-center gap-1.5 rounded-full px-4 font-label-btn text-xs transition-colors active:scale-[0.98] disabled:opacity-50 ${
+                shareMenuOpen
+                  ? 'bg-text-primary text-on-primary'
+                  : 'bg-surface-card text-text-primary hover:bg-surface-subtle'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[16px]">
+                {sharingImage ? 'hourglass_top' : 'share'}
+              </span>
+              <span>{sharingImage ? 'Rendering...' : 'Share'}</span>
+            </button>
+
+            {shareMenuOpen && (
+              <div
+                role="menu"
+                aria-label="Share formats"
+                className="animate-essential-in absolute right-0 top-full z-40 mt-2 w-44 origin-top-right overflow-hidden rounded-[22px] bg-surface-card p-1.5 shadow-[0_12px_32px_rgba(0,0,0,0.55)] ring-1 ring-surface-subtle"
+              >
+                <button
+                  ref={(el) => {
+                    shareOptionRefs.current[0] = el;
+                  }}
+                  type="button"
+                  role="menuitem"
+                  onClick={() => void handleShareImage()}
+                  onKeyDown={(e) => handleShareMenuKeyDown(e, 0)}
+                  className="essential-focus flex w-full items-center gap-2.5 rounded-[16px] px-3.5 py-2.5 text-left font-label-btn text-xs text-text-primary transition-colors hover:bg-surface-subtle"
+                >
+                  <span className="material-symbols-outlined text-[17px] text-text-secondary">
+                    image
+                  </span>
+                  <span>Image</span>
+                </button>
+
+                <button
+                  ref={(el) => {
+                    shareOptionRefs.current[1] = el;
+                  }}
+                  type="button"
+                  role="menuitem"
+                  onClick={handleSharePdf}
+                  onKeyDown={(e) => handleShareMenuKeyDown(e, 1)}
+                  className="essential-focus flex w-full items-center gap-2.5 rounded-[16px] px-3.5 py-2.5 text-left font-label-btn text-xs text-text-primary transition-colors hover:bg-surface-subtle"
+                >
+                  <span className="material-symbols-outlined text-[17px] text-text-secondary">
+                    picture_as_pdf
+                  </span>
+                  <span>PDF</span>
+                </button>
+
+                <button
+                  ref={(el) => {
+                    shareOptionRefs.current[2] = el;
+                  }}
+                  type="button"
+                  role="menuitem"
+                  onClick={handleExportMarkdown}
+                  onKeyDown={(e) => handleShareMenuKeyDown(e, 2)}
+                  className="essential-focus flex w-full items-center gap-2.5 rounded-[16px] px-3.5 py-2.5 text-left font-label-btn text-xs text-text-primary transition-colors hover:bg-surface-subtle"
+                >
+                  <span className="material-symbols-outlined text-[17px] text-text-secondary">
+                    description
+                  </span>
+                  <span>Markdown</span>
+                </button>
+              </div>
+            )}
+          </div>
+
           {resolvedImageSrc && (
             <button
               type="button"
@@ -332,30 +608,6 @@ export function NoteDetailView({
               <span className="hidden sm:inline">Download</span>
             </button>
           )}
-
-          <button
-            type="button"
-            onClick={() => onOpenAddToCollection(card.cardId)}
-            className="essential-focus flex h-9 items-center gap-1.5 rounded-full bg-surface-card px-4 font-label-btn text-xs text-text-primary transition-colors hover:bg-surface-subtle"
-          >
-            <span className="material-symbols-outlined text-[16px]">folder</span>
-            <span>Collections</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setEditing((prev) => !prev)}
-            className={`essential-focus flex h-9 items-center gap-1.5 rounded-full px-4 font-label-btn text-xs transition-colors ${
-              editing
-                ? 'bg-text-primary text-on-primary'
-                : 'bg-surface-card text-text-primary hover:bg-surface-subtle'
-            }`}
-          >
-            <span className="material-symbols-outlined text-[15px]">
-              {editing ? 'close' : 'edit'}
-            </span>
-            <span>{editing ? 'Cancel edit' : 'Edit'}</span>
-          </button>
 
           {card.targetState === 1 ? (
             <>
@@ -502,16 +754,76 @@ export function NoteDetailView({
                 </span>
               </div>
 
-              <input
-                type="range"
-                aria-label="Seek voice recording position"
-                min={0}
-                max={Math.max(audioDuration, 1)}
-                step={0.1}
-                value={audioCurrentTime}
-                onChange={(e) => seekAudio(Number(e.target.value))}
-                className="mb-5 h-1.5 w-full cursor-pointer appearance-none rounded-full bg-surface-subtle accent-text-primary"
-              />
+              {/* Seekable 24-Bar Waveform Scrubber */}
+              {(() => {
+                const effectiveDuration = Math.max(audioDuration, 1);
+                const progressRatio = Math.max(0, Math.min(1, audioCurrentTime / effectiveDuration));
+                const bars = resampleWaveformPeaks(audioPeaks || card.audio?.peaks, 24);
+
+                const seekFromClientX = (clientX: number) => {
+                  const track = waveformScrubRef.current;
+                  if (!track || !audioSrc || audioLoadError) return;
+                  const rect = track.getBoundingClientRect();
+                  if (rect.width <= 0) return;
+                  const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+                  seekAudio(ratio * effectiveDuration);
+                };
+
+                return (
+                  <div
+                    ref={waveformScrubRef}
+                    role="slider"
+                    tabIndex={0}
+                    aria-label="Seek voice recording waveform"
+                    aria-valuemin={0}
+                    aria-valuemax={Math.round(effectiveDuration)}
+                    aria-valuenow={Math.round(audioCurrentTime)}
+                    aria-valuetext={`${formatDurationMmSs(audioCurrentTime)} of ${formatDurationMmSs(audioDuration)}`}
+                    onPointerDown={(e) => {
+                      if (!audioSrc || audioLoadError) return;
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                      setScrubbingWave(true);
+                      seekFromClientX(e.clientX);
+                    }}
+                    onPointerMove={(e) => {
+                      if (scrubbingWave) seekFromClientX(e.clientX);
+                    }}
+                    onPointerUp={() => setScrubbingWave(false)}
+                    onPointerCancel={() => setScrubbingWave(false)}
+                    onKeyDown={(e) => {
+                      if (!audioSrc || audioLoadError) return;
+                      if (e.key === 'ArrowRight') {
+                        e.preventDefault();
+                        seekAudio(audioCurrentTime + 5);
+                      } else if (e.key === 'ArrowLeft') {
+                        e.preventDefault();
+                        seekAudio(audioCurrentTime - 5);
+                      } else if (e.key === 'Home') {
+                        e.preventDefault();
+                        seekAudio(0);
+                      } else if (e.key === 'End') {
+                        e.preventDefault();
+                        seekAudio(effectiveDuration);
+                      }
+                    }}
+                    className="essential-focus mb-5 flex h-12 w-full cursor-pointer select-none items-center justify-between gap-1 rounded-[18px] bg-canvas/55 px-3 py-2"
+                  >
+                    {bars.map((peak, idx) => {
+                      const barPos = (idx + 0.5) / bars.length;
+                      const isPlayed = barPos <= progressRatio;
+                      return (
+                        <span
+                          key={idx}
+                          className={`flex-1 rounded-full transition-colors duration-150 ${
+                            isPlayed ? 'bg-text-primary' : 'bg-surface-subtle hover:bg-text-tertiary'
+                          }`}
+                          style={{ height: `${Math.max(5, Math.round(peak * 32))}px` }}
+                        />
+                      );
+                    })}
+                  </div>
+                );
+              })()}
 
               <div className="flex items-center justify-center gap-4">
                 <button
@@ -609,162 +921,272 @@ export function NoteDetailView({
           )}
 
           {!hasImage && !card.audio && !safeLinkUrl && (
-            <div className="flex min-h-[190px] flex-col justify-between rounded-[30px] bg-surface-card p-space-lg">
+            <button
+              type="button"
+              onClick={() => titleInputRef.current?.focus()}
+              aria-label="Edit spatial note text"
+              className="essential-focus flex min-h-[190px] w-full flex-col justify-between rounded-[30px] bg-surface-card p-space-lg text-left transition-colors hover:bg-surface-subtle/60"
+            >
               <span className="font-meta-mono text-meta-mono tracking-widest text-text-tertiary">
                 TEXT CAPTURE
               </span>
               <p className="font-display-serif text-display-serif italic text-text-secondary">
-                &ldquo;{card.title || card.summary || 'Spatial note'}&rdquo;
+                &ldquo;{draftTitle || draftSummary || 'Spatial note'}&rdquo;
               </p>
-            </div>
+            </button>
           )}
 
           {/* Metadata Footer Pill */}
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-[20px] bg-surface-card px-5 py-3.5 font-meta-mono text-meta-mono text-text-secondary tabular-nums">
             <span>CAPTURED · {formatDetailedTimestamp(card.createTime)}</span>
-            <span>SOURCE · {getCardSourceBadge(card)}</span>
+            <span>{getCardSourceBadge(card)}</span>
           </div>
         </div>
 
         {/* Right Editorial Column (7 cols) */}
         <div className="space-y-space-md lg:col-span-7">
           <div className="rounded-[30px] bg-surface-card p-space-lg sm:p-space-xl">
-            {editing ? (
-              <form onSubmit={handleSaveEdit} className="space-y-space-md">
-                <div>
-                  <label
-                    htmlFor="detail-title-edit"
-                    className="mb-1.5 block font-section-label text-section-label uppercase text-text-secondary"
-                  >
-                    Title
-                  </label>
-                  <input
-                    id="detail-title-edit"
-                    type="text"
-                    required
-                    value={draftTitle}
-                    onChange={(e) => setDraftTitle(e.target.value)}
-                    className="essential-focus h-[52px] w-full rounded-full bg-surface-subtle px-6 font-display-serif text-display-serif text-text-primary"
-                  />
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="detail-summary-edit"
-                    className="mb-1.5 block font-section-label text-section-label uppercase text-text-secondary"
-                  >
-                    Summary
-                  </label>
-                  <textarea
-                    id="detail-summary-edit"
-                    rows={3}
-                    value={draftSummary}
-                    onChange={(e) => setDraftSummary(e.target.value)}
-                    className="essential-focus w-full rounded-[24px] bg-surface-subtle p-space-md font-body-md text-body-md text-text-primary"
-                  />
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="detail-content-edit"
-                    className="mb-1.5 block font-section-label text-section-label uppercase text-text-secondary"
-                  >
-                    Detailed Notes
-                  </label>
-                  <textarea
-                    id="detail-content-edit"
-                    rows={5}
-                    value={draftContent}
-                    onChange={(e) => setDraftContent(e.target.value)}
-                    className="essential-focus w-full rounded-[24px] bg-surface-subtle p-space-md font-body-md text-body-md text-text-primary"
-                  />
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="detail-tags-edit"
-                    className="mb-1.5 block font-section-label text-section-label uppercase text-text-secondary"
-                  >
-                    Tags (comma-separated)
-                  </label>
-                  <input
-                    id="detail-tags-edit"
-                    type="text"
-                    spellCheck={false}
-                    placeholder="travel, design, coffee"
-                    value={draftTags}
-                    onChange={(e) => setDraftTags(e.target.value)}
-                    className="essential-focus h-[52px] w-full rounded-full bg-surface-subtle px-6 font-body-md text-body-md text-text-primary"
-                  />
-                </div>
-
-                <div className="flex justify-end gap-space-sm pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setEditing(false)}
-                    className="essential-focus h-11 rounded-full bg-surface-subtle px-5 font-label-btn text-label-btn text-text-secondary"
-                  >
-                    Discard
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={saving}
-                    className="essential-focus h-11 rounded-full bg-text-primary px-6 font-label-btn text-label-btn text-on-primary active:scale-[0.98]"
-                  >
-                    {saving ? 'Syncing...' : 'Save & Sync'}
-                  </button>
-                </div>
-              </form>
-            ) : (
-              <div>
-                <div className="flex items-start justify-between gap-4">
-                  <h1 className="font-display-serif text-[32px] leading-[40px] text-text-primary">
-                    {card.title || 'Untitled Capture'}
-                  </h1>
-                  <button
-                    type="button"
-                    aria-label="Copy capture text"
-                    onClick={() =>
-                      void handleCopy(
-                        [card.title, card.summary, card.content].filter(Boolean).join('\n\n'),
-                        'body'
-                      )
+            <div>
+              <div className="flex items-start justify-between gap-3">
+                <textarea
+                  ref={(el) => {
+                    titleInputRef.current = el;
+                    autoResizeTextarea(el);
+                  }}
+                  rows={1}
+                  aria-label="Capture title"
+                  placeholder="Untitled Capture"
+                  value={draftTitle}
+                  onChange={(e) => {
+                    setDraftTitle(e.target.value);
+                    autoResizeTextarea(e.target);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                      e.preventDefault();
+                      if (hasTextChanges) {
+                        void handleSaveEdit();
+                      } else {
+                        e.currentTarget.blur();
+                      }
                     }
-                    className="essential-focus flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-surface-subtle text-text-secondary hover:text-text-primary"
-                  >
-                    <span className="material-symbols-outlined text-[17px]">
-                      {copiedField === 'body' ? 'check' : 'content_copy'}
-                    </span>
-                  </button>
-                </div>
+                  }}
+                  className="-mx-2 w-full resize-none overflow-hidden rounded-[14px] bg-transparent px-2 py-0.5 font-display-serif text-[32px] leading-[40px] text-text-primary placeholder-text-tertiary/60 transition-colors hover:bg-surface-subtle/35 focus:bg-surface-subtle/50 focus:outline-none [field-sizing:content]"
+                />
 
-                {card.summary && (
-                  <p className="mt-4 font-body-md text-body-md text-text-primary">
-                    {card.summary}
-                  </p>
-                )}
-
-                {card.content && card.content !== card.summary && (
-                  <div className="mt-4 whitespace-pre-wrap border-t border-surface-subtle pt-4 font-body-md text-body-md text-text-secondary">
-                    {card.content}
-                  </div>
-                )}
-
-                {card.tags && card.tags.length > 0 && (
-                  <div className="mt-5 flex flex-wrap gap-space-sm">
-                    {card.tags.map((tag) => (
-                      <span
-                        key={tag}
-                        className="rounded-full bg-surface-subtle px-3 py-1 font-meta-mono text-meta-mono text-text-secondary"
-                      >
-                        #{tag}
+                {hasTextChanges && (
+                  <div className="shrink-0 pt-1">
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => void handleSaveEdit()}
+                      aria-label="Save text changes"
+                      title="Save changes"
+                      className="essential-focus animate-essential-in flex h-8 w-8 items-center justify-center rounded-full bg-text-primary text-on-primary transition-transform hover:scale-[1.06] active:scale-[0.94] disabled:opacity-50"
+                    >
+                      <span className="material-symbols-outlined text-[18px]">
+                        {saving ? 'hourglass_top' : 'check'}
                       </span>
-                    ))}
+                    </button>
                   </div>
                 )}
               </div>
-            )}
+
+              <textarea
+                ref={(el) => autoResizeTextarea(el)}
+                rows={1}
+                aria-label="Capture summary"
+                placeholder="Tap to add summary..."
+                value={draftSummary}
+                onChange={(e) => {
+                  setDraftSummary(e.target.value);
+                  autoResizeTextarea(e.target);
+                }}
+                onKeyDown={(e) => {
+                  if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && hasTextChanges) {
+                    e.preventDefault();
+                    void handleSaveEdit();
+                  }
+                }}
+                className="-mx-2 mt-3 w-full resize-none overflow-hidden rounded-[14px] bg-transparent px-2 py-1 font-body-md text-base text-text-primary placeholder-text-tertiary/60 transition-colors hover:bg-surface-subtle/35 focus:bg-surface-subtle/50 focus:outline-none sm:text-body-md [field-sizing:content]"
+              />
+
+              <div className="mt-3 border-t border-surface-subtle pt-3">
+                <textarea
+                  ref={(el) => autoResizeTextarea(el)}
+                  rows={2}
+                  aria-label="Capture detailed notes"
+                  placeholder="Tap to add notes..."
+                  value={draftContent}
+                  onChange={(e) => {
+                    setDraftContent(e.target.value);
+                    autoResizeTextarea(e.target);
+                  }}
+                  onKeyDown={(e) => {
+                    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && hasTextChanges) {
+                      e.preventDefault();
+                      void handleSaveEdit();
+                    }
+                  }}
+                  className="-mx-2 w-full resize-none overflow-hidden whitespace-pre-wrap rounded-[14px] bg-transparent px-2 py-1 font-body-md text-base text-text-secondary placeholder-text-tertiary/60 transition-colors hover:bg-surface-subtle/35 focus:bg-surface-subtle/50 focus:outline-none sm:text-body-md [field-sizing:content]"
+                />
+              </div>
+
+              {card.emotionalSummary && (
+                <div className="mt-4 inline-flex items-center gap-2 rounded-full bg-surface-subtle px-3.5 py-1.5 font-body-sm text-body-sm text-text-primary">
+                  <span className="material-symbols-outlined text-[16px] text-text-secondary">
+                    mood
+                  </span>
+                  <span>{card.emotionalSummary}</span>
+                </div>
+              )}
+
+              {card.locations && card.locations.length > 0 && (
+                <div className="mt-4 flex flex-wrap gap-space-sm">
+                  {card.locations.map((loc, idx) => {
+                    const safeLocUrl = getSafeExternalUrl(loc.locationUrl);
+                    return safeLocUrl ? (
+                      <a
+                        key={idx}
+                        href={safeLocUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="essential-focus inline-flex items-center gap-1.5 rounded-full bg-surface-subtle px-3.5 py-1.5 font-meta-mono text-meta-mono text-text-primary transition-colors hover:bg-text-primary hover:text-on-primary"
+                      >
+                        <span className="material-symbols-outlined text-[15px]">location_on</span>
+                        <span>{loc.locationName}</span>
+                        <span className="material-symbols-outlined text-[13px]">open_in_new</span>
+                      </a>
+                    ) : (
+                      <span
+                        key={idx}
+                        className="inline-flex items-center gap-1.5 rounded-full bg-surface-subtle px-3.5 py-1.5 font-meta-mono text-meta-mono text-text-primary"
+                      >
+                        <span className="material-symbols-outlined text-[15px]">location_on</span>
+                        <span>{loc.locationName}</span>
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div className="mt-5">
+                {editingTags ? (
+                  <input
+                    type="text"
+                    autoFocus
+                    spellCheck={false}
+                    aria-label="Edit tags"
+                    placeholder="travel, design, coffee"
+                    value={draftTags}
+                    onChange={(e) => setDraftTags(e.target.value)}
+                    onBlur={() => {
+                      if (normalizedDraftTags === normalizedCardTags) {
+                        setEditingTags(false);
+                      }
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        if (hasTextChanges) {
+                          void handleSaveEdit();
+                        } else {
+                          setEditingTags(false);
+                        }
+                      } else if (e.key === 'Escape') {
+                        setDraftTags((card.tags || []).join(', '));
+                        setEditingTags(false);
+                      }
+                    }}
+                    className="essential-focus h-9 w-full rounded-full bg-surface-subtle px-4 font-meta-mono text-meta-mono text-text-primary placeholder-text-tertiary"
+                  />
+                ) : (
+                  <div className="flex flex-wrap items-center gap-space-sm">
+                    {card.tags &&
+                      card.tags.map((tag) => (
+                        <button
+                          key={tag}
+                          type="button"
+                          onClick={() => setEditingTags(true)}
+                          className="essential-focus rounded-full bg-surface-subtle px-3 py-1 font-meta-mono text-meta-mono text-text-secondary transition-colors hover:text-text-primary"
+                        >
+                          #{tag}
+                        </button>
+                      ))}
+                    <button
+                      type="button"
+                      onClick={() => setEditingTags(true)}
+                      className="essential-focus rounded-full bg-surface-subtle/60 px-3 py-1 font-meta-mono text-meta-mono text-text-tertiary transition-colors hover:bg-surface-subtle hover:text-text-primary"
+                    >
+                      + Tag
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
+
+          {card.keyTopics && card.keyTopics.length > 0 && (
+            <div className="rounded-[28px] bg-surface-card p-space-lg">
+              <h2 className="mb-3 font-section-label text-section-label uppercase text-text-secondary">
+                CHAPTERS & KEY TOPICS
+              </h2>
+              <div className="space-y-3">
+                {card.keyTopics.map((kt, idx) => {
+                  const seekSec = parseTimestampToSeconds(kt.timestampReference);
+                  return (
+                    <div key={idx} className="rounded-[20px] bg-surface-subtle p-space-md">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h3 className="font-body-md text-body-md font-medium text-text-primary">
+                          {kt.title}
+                        </h3>
+                        {kt.timestampReference &&
+                          (seekSec !== null && audioSrc && !audioLoadError ? (
+                            <button
+                              type="button"
+                              onClick={() => seekAudio(seekSec)}
+                              className="essential-focus inline-flex items-center gap-1.5 rounded-full bg-canvas/70 px-3 py-1 font-meta-mono text-badge-mono text-text-primary tabular-nums transition-colors hover:bg-text-primary hover:text-on-primary"
+                            >
+                              <span className="h-1.5 w-1.5 rounded-full bg-accent-red" />
+                              <span>{kt.timestampReference}</span>
+                            </button>
+                          ) : (
+                            <span className="rounded-full bg-canvas/70 px-3 py-1 font-meta-mono text-badge-mono text-text-secondary tabular-nums">
+                              {kt.timestampReference}
+                            </span>
+                          ))}
+                      </div>
+                      {kt.detailedSummary && (
+                        <p className="mt-2 font-body-sm text-body-sm text-text-secondary">
+                          {kt.detailedSummary}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {card.mainTopics && card.mainTopics.length > 0 && (
+            <div className="rounded-[28px] bg-surface-card p-space-lg">
+              <h2 className="mb-3 font-section-label text-section-label uppercase text-text-secondary">
+                MAIN THEMES
+              </h2>
+              <div className="grid grid-cols-1 gap-space-sm sm:grid-cols-2">
+                {card.mainTopics.map((topic, idx) => (
+                  <div key={idx} className="rounded-[20px] bg-surface-subtle p-space-md">
+                    <p className="font-body-md text-body-md font-medium text-text-primary">
+                      {topic.title}
+                    </p>
+                    <p className="mt-1 font-body-sm text-body-sm text-text-secondary">
+                      {topic.content}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {card.bulletPoints && card.bulletPoints.length > 0 && (
             <div className="rounded-[28px] bg-surface-card p-space-lg">
@@ -779,6 +1201,47 @@ export function NoteDetailView({
                   </li>
                 ))}
               </ul>
+            </div>
+          )}
+
+          {card.freeformInsights && card.freeformInsights.length > 0 && (
+            <div className="rounded-[28px] bg-surface-card p-space-lg">
+              <h2 className="mb-3 font-section-label text-section-label uppercase text-text-secondary">
+                AI INSIGHTS & NEXT ACTIONS
+              </h2>
+              <div className="space-y-4">
+                {card.freeformInsights.map((insight, idx) => (
+                  <div key={idx} className="rounded-[20px] bg-surface-subtle p-space-md">
+                    {insight.title && (
+                      <h3 className="font-body-md text-body-md font-medium text-text-primary">
+                        {insight.title}
+                      </h3>
+                    )}
+                    {insight.content && (
+                      <p className="mt-1 font-body-sm text-body-sm text-text-secondary">
+                        {insight.content}
+                      </p>
+                    )}
+                    {insight.nextActions && insight.nextActions.length > 0 && (
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        {insight.nextActions.map((act, aIdx) => (
+                          <button
+                            key={aIdx}
+                            type="button"
+                            disabled={reanalyzing}
+                            onClick={() => void handleReanalyze(act.prompt)}
+                            title={act.prompt}
+                            className="essential-focus inline-flex items-center gap-1.5 rounded-full bg-canvas/80 px-3.5 py-1.5 font-label-btn text-xs text-text-primary transition-colors hover:bg-text-primary hover:text-on-primary disabled:opacity-45"
+                          >
+                            <span className="material-symbols-outlined text-[14px]">bolt</span>
+                            <span>{act.title}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
             </div>
           )}
 
@@ -802,26 +1265,50 @@ export function NoteDetailView({
             </div>
           )}
 
-          {card.audio?.transcript && (
+          {(card.audio?.transcript || (card.speakers && card.speakers.length > 0)) && (
             <div className="rounded-[28px] bg-surface-card p-space-lg">
               <div className="mb-3 flex items-center justify-between">
                 <h2 className="font-section-label text-section-label uppercase text-text-secondary">
                   TRANSCRIPT
                 </h2>
-                <button
-                  type="button"
-                  onClick={() => void handleCopy(card.audio?.transcript || '', 'transcript')}
-                  className="essential-focus inline-flex items-center gap-1.5 rounded-full bg-surface-subtle px-3 py-1 font-label-btn text-xs text-text-primary"
-                >
-                  <span className="material-symbols-outlined text-[14px]">
-                    {copiedField === 'transcript' ? 'check' : 'content_copy'}
-                  </span>
-                  <span>{copiedField === 'transcript' ? 'Copied' : 'Copy'}</span>
-                </button>
+                {card.audio?.transcript && (
+                  <button
+                    type="button"
+                    onClick={() => void handleCopy(card.audio?.transcript || '', 'transcript')}
+                    className="essential-focus inline-flex items-center gap-1.5 rounded-full bg-surface-subtle px-3 py-1 font-label-btn text-xs text-text-primary"
+                  >
+                    <span className="material-symbols-outlined text-[14px]">
+                      {copiedField === 'transcript' ? 'check' : 'content_copy'}
+                    </span>
+                    <span>{copiedField === 'transcript' ? 'Copied' : 'Copy'}</span>
+                  </button>
+                )}
               </div>
-              <p className="whitespace-pre-wrap font-body-md text-body-md text-text-primary">
-                {card.audio.transcript}
-              </p>
+
+              {card.speakers && card.speakers.length > 0 && (
+                <div className="mb-4 flex flex-wrap gap-2">
+                  {card.speakers.map((sp, idx) => (
+                    <span
+                      key={idx}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-surface-subtle px-3 py-1 font-meta-mono text-meta-mono text-text-primary"
+                    >
+                      <span className="material-symbols-outlined text-[14px] text-text-secondary">
+                        record_voice_over
+                      </span>
+                      <span>
+                        {sp.speakerId}
+                        {sp.description ? ` · ${sp.description}` : ''}
+                      </span>
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              {card.audio?.transcript && (
+                <p className="whitespace-pre-wrap font-body-md text-body-md text-text-primary">
+                  {card.audio.transcript}
+                </p>
+              )}
             </div>
           )}
 
