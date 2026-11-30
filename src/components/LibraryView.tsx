@@ -1,0 +1,391 @@
+'use client';
+
+import React, { useMemo, useState } from 'react';
+import { useSync } from '@/components/SyncProvider';
+import { CaptureCard } from '@/components/CaptureCard';
+import { MediaPreview } from '@/components/MediaPreview';
+import {
+  matchesLibraryFilter,
+  sortCards,
+  type LibraryFilterKey,
+  type SortOrder,
+} from '@/lib/formatters';
+
+interface LibraryViewProps {
+  filtersEnabled: boolean;
+  selectionMode: boolean;
+  selectedIds: Set<string>;
+  onToggleSelect: (cardId: string) => void;
+  onClearSelection: () => void;
+  onSelectAll: (cardIds: string[]) => void;
+  onOpenNote: (cardId: string) => void;
+  onOpenCollection: (collectionId: string) => void;
+  onOpenAddToCollection: (cardIds: string[]) => void;
+  onOpenCreateCapture: () => void;
+  onRequestBulkTrash: (cardIds: string[]) => void;
+}
+
+const FILTER_DEFS: Array<{ key: LibraryFilterKey; label: string }> = [
+  { key: 'ALL', label: 'All' },
+  { key: 'TEXT', label: 'Notes' },
+  { key: 'SCREENSHOT', label: 'Screenshots' },
+  { key: 'CAMERA', label: 'Camera' },
+  { key: 'AUDIO', label: 'Voice' },
+  { key: 'LINK', label: 'Links' },
+  { key: 'TODO', label: 'Tasks' },
+];
+
+export function LibraryView({
+  filtersEnabled,
+  selectionMode,
+  selectedIds,
+  onToggleSelect,
+  onClearSelection,
+  onSelectAll,
+  onOpenNote,
+  onOpenCollection,
+  onOpenAddToCollection,
+  onOpenCreateCapture,
+  onRequestBulkTrash,
+}: LibraryViewProps) {
+  const { cards, collections, toggleTodo, createCollection } = useSync();
+
+  const [activeFilter, setActiveFilter] = useState<LibraryFilterKey>('ALL');
+  const [sortOrder, setSortOrder] = useState<SortOrder>('newest');
+  const [showNewCollection, setShowNewCollection] = useState(false);
+  const [newColName, setNewColName] = useState('');
+  const [creatingCol, setCreatingCol] = useState(false);
+
+  const activeCards = useMemo(
+    () => cards.filter((c) => c.targetState === 0),
+    [cards]
+  );
+
+  const filterCounts = useMemo(() => {
+    const counts = new Map<LibraryFilterKey, number>();
+    for (const def of FILTER_DEFS) {
+      counts.set(
+        def.key,
+        activeCards.filter((c) => matchesLibraryFilter(c, def.key)).length
+      );
+    }
+    return counts;
+  }, [activeCards]);
+
+  const displayedCards = useMemo(() => {
+    const filtered = filtersEnabled
+      ? activeCards.filter((c) => matchesLibraryFilter(c, activeFilter))
+      : activeCards;
+    return sortCards(filtered, sortOrder);
+  }, [activeCards, activeFilter, filtersEnabled, sortOrder]);
+
+  const collectionThumbnails = useMemo(() => {
+    const map = new Map<string, (typeof activeCards)[number]>();
+    for (const c of activeCards) {
+      const colIds =
+        c.collectionIds && c.collectionIds.length > 0
+          ? c.collectionIds
+          : c.collectionId
+            ? [c.collectionId]
+            : [];
+      for (const cid of colIds) {
+        if (!map.has(cid) || (c.imageUrl && !map.get(cid)?.imageUrl)) {
+          map.set(cid, c);
+        }
+      }
+    }
+    return map;
+  }, [activeCards]);
+
+  const handleCreateCollectionSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = newColName.trim();
+    if (!trimmed) return;
+    setCreatingCol(true);
+    await createCollection(trimmed);
+    setNewColName('');
+    setShowNewCollection(false);
+    setCreatingCol(false);
+  };
+
+  return (
+    <div className="mx-auto w-full max-w-[1120px] px-6 pb-32 pt-space-lg lg:px-margin">
+      <div className="flex w-full flex-col gap-space-xl">
+        {/* COLLECTIONS SECTION (Stitch code.html lines 6-24) */}
+        <section className="flex w-full flex-col gap-space-md">
+          <div className="flex w-full items-center justify-between">
+            <h2 className="font-section-label text-section-label uppercase tracking-widest text-text-secondary">
+              COLLECTIONS
+            </h2>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                aria-label="Create new collection"
+                onClick={() => setShowNewCollection((prev) => !prev)}
+                className="essential-focus flex h-8 w-8 items-center justify-center rounded-full text-text-secondary transition-colors hover:bg-surface-card hover:text-text-primary"
+              >
+                <span className="material-symbols-outlined text-[20px]">
+                  {showNewCollection ? 'close' : 'add'}
+                </span>
+              </button>
+              <button
+                type="button"
+                aria-label="Browse collections"
+                onClick={() => {
+                  if (collections[0]) onOpenCollection(collections[0].collectionId);
+                }}
+                className="essential-focus flex h-8 w-8 items-center justify-center rounded-full text-text-secondary transition-colors hover:bg-surface-card hover:text-text-primary"
+              >
+                <span className="material-symbols-outlined text-[20px]">chevron_right</span>
+              </button>
+            </div>
+          </div>
+
+          {showNewCollection && (
+            <form
+              onSubmit={handleCreateCollectionSubmit}
+              className="animate-essential-in flex flex-wrap items-center gap-space-sm rounded-[24px] bg-surface-card p-3"
+            >
+              <label htmlFor="new-collection-input" className="sr-only">
+                Collection name
+              </label>
+              <input
+                id="new-collection-input"
+                type="text"
+                required
+                autoFocus
+                maxLength={48}
+                placeholder="Collection title..."
+                value={newColName}
+                onChange={(e) => setNewColName(e.target.value)}
+                className="essential-focus h-[44px] min-w-[200px] flex-1 rounded-full bg-surface-subtle px-5 text-body-md text-text-primary placeholder-text-tertiary"
+              />
+              <button
+                type="submit"
+                disabled={creatingCol || !newColName.trim()}
+                className="essential-focus h-[44px] rounded-full bg-text-primary px-5 font-label-btn text-label-btn text-canvas disabled:opacity-45"
+              >
+                {creatingCol ? 'Creating...' : 'Create'}
+              </button>
+            </form>
+          )}
+
+          {collections.length === 0 ? (
+            <div className="rounded-[28px] bg-surface-card p-space-lg text-body-sm text-text-secondary">
+              No collections yet. Click + to group captures.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-gutter md:grid-cols-2 lg:grid-cols-3">
+              {collections.map((col) => {
+                const thumbCard = collectionThumbnails.get(col.collectionId);
+                return (
+                  <button
+                    key={col.collectionId}
+                    type="button"
+                    onClick={() => onOpenCollection(col.collectionId)}
+                    className="essential-focus group flex min-h-[168px] w-full items-stretch justify-between gap-space-md rounded-[28px] bg-surface-card p-space-lg text-left transition-colors duration-200 hover:bg-surface-subtle active:scale-[0.99]"
+                  >
+                    <div className="flex min-w-0 flex-1 flex-col justify-between">
+                      <span className="font-meta-mono text-meta-mono text-text-secondary tabular-nums">
+                        {col.cardCount ?? 0}
+                      </span>
+                      <h3 className="line-clamp-2 font-headline-lg text-headline-lg text-text-primary">
+                        {col.name}
+                      </h3>
+                    </div>
+
+                    <div className="relative w-28 shrink-0 self-stretch overflow-hidden rounded-[16px] bg-surface-subtle">
+                      {thumbCard ? (
+                        <MediaPreview
+                          card={thumbCard}
+                          compact
+                          className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                        />
+                      ) : (
+                        <div className="flex h-full w-full items-center justify-center text-text-tertiary">
+                          <span className="material-symbols-outlined text-[24px]">
+                            folder_open
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        {/* CAPTURES SECTION (Stitch code.html lines 26-116) */}
+        <section className="flex w-full flex-col gap-space-md">
+          <div className="flex w-full items-center justify-between">
+            <h2 className="font-section-label text-section-label uppercase tracking-widest text-text-secondary">
+              CAPTURES
+            </h2>
+
+            <div className="flex items-center gap-space-sm">
+              {selectionMode && displayedCards.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onSelectAll(displayedCards.map((c) => c.cardId))}
+                  className="essential-focus h-8 rounded-full bg-surface-card px-3 font-label-btn text-xs text-text-primary hover:bg-surface-subtle"
+                >
+                  Select all
+                </button>
+              )}
+
+              <label htmlFor="library-sort" className="sr-only">
+                Sort captures
+              </label>
+              <div className="relative inline-flex items-center rounded-full bg-surface-card">
+                <select
+                  id="library-sort"
+                  value={sortOrder}
+                  onChange={(e) => setSortOrder(e.target.value as SortOrder)}
+                  className="essential-focus h-8 cursor-pointer appearance-none rounded-full bg-transparent pl-3.5 pr-7 font-label-btn text-xs leading-8 text-text-secondary focus:text-text-primary"
+                >
+                  <option value="newest" className="bg-surface-card text-text-primary">
+                    Newest
+                  </option>
+                  <option value="oldest" className="bg-surface-card text-text-primary">
+                    Oldest
+                  </option>
+                  <option value="updated" className="bg-surface-card text-text-primary">
+                    Updated
+                  </option>
+                </select>
+                <span
+                  aria-hidden="true"
+                  className="material-symbols-outlined pointer-events-none absolute right-2 text-[15px] text-text-tertiary"
+                >
+                  expand_more
+                </span>
+              </div>
+
+              <span
+                aria-hidden="true"
+                className="flex h-8 w-8 items-center justify-center text-text-secondary"
+              >
+                <span className="material-symbols-outlined text-[20px]">chevron_right</span>
+              </span>
+            </div>
+          </div>
+
+          {/* Filter Chips (Stitch code.html lines 34-54) */}
+          {filtersEnabled && (
+            <div
+              id="library-filters"
+              role="tablist"
+              aria-label="Filter captures"
+              className="flex items-center gap-space-sm overflow-x-auto pb-space-xs"
+            >
+              {FILTER_DEFS.map((f) => {
+                const count = filterCounts.get(f.key) || 0;
+                const isActive = activeFilter === f.key;
+                return (
+                  <button
+                    key={f.key}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    onClick={() => setActiveFilter(f.key)}
+                    className={`essential-focus flex h-10 shrink-0 items-center justify-center rounded-full px-space-md font-label-btn text-label-btn transition-colors ${
+                      isActive
+                        ? 'gap-space-xs bg-text-primary text-on-primary'
+                        : 'gap-1.5 bg-surface-card text-text-secondary hover:bg-surface-subtle hover:text-text-primary'
+                    }`}
+                  >
+                    <span className="leading-none">{f.label}</span>
+                    {f.key !== 'ALL' && (
+                      <sup
+                        className={`relative -top-1 font-meta-mono text-badge-mono leading-none tabular-nums ${
+                          isActive ? 'text-on-primary' : 'text-text-tertiary'
+                        }`}
+                      >
+                        {count}
+                      </sup>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {/* 4-Column Masonry Grid (Stitch code.html line 56) */}
+          {displayedCards.length === 0 ? (
+            <div className="flex flex-col items-center justify-center rounded-[28px] bg-surface-card px-6 py-20 text-center">
+              <p className="font-headline-lg text-headline-lg text-text-primary">
+                Nothing here yet
+              </p>
+              <p className="mt-2 max-w-sm font-body-sm text-body-sm text-text-secondary">
+                Capture a note, screenshot, voice recording, or link to populate your Essential
+                Space.
+              </p>
+              <button
+                type="button"
+                onClick={onOpenCreateCapture}
+                className="essential-focus mt-6 h-12 rounded-full bg-text-primary px-6 font-label-btn text-label-btn text-canvas"
+              >
+                Capture something
+              </button>
+            </div>
+          ) : (
+            <div
+              id="captures-masonry"
+              className="columns-1 gap-gutter space-y-gutter sm:columns-2 lg:columns-4"
+            >
+              {displayedCards.map((card) => (
+                <CaptureCard
+                  key={card.cardId}
+                  card={card}
+                  selectionMode={selectionMode}
+                  isSelected={selectedIds.has(card.cardId)}
+                  onToggleSelect={onToggleSelect}
+                  onOpen={onOpenNote}
+                  onToggleTodo={(cid, eid) => void toggleTodo(cid, eid)}
+                />
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
+
+      {/* Bulk Selection Action Bar */}
+      {selectedIds.size > 0 && (
+        <div
+          role="region"
+          aria-label="Bulk selection actions"
+          className="animate-essential-in fixed inset-x-0 bottom-24 z-40 flex justify-center px-4"
+        >
+          <div className="flex flex-wrap items-center gap-space-sm rounded-full bg-surface-subtle px-space-md py-2">
+            <span className="px-2 font-meta-mono text-meta-mono text-text-primary tabular-nums">
+              {selectedIds.size} selected
+            </span>
+            <button
+              type="button"
+              onClick={() => onOpenAddToCollection(Array.from(selectedIds))}
+              className="essential-focus rounded-full bg-surface-card px-3.5 py-1.5 font-label-btn text-xs text-text-primary hover:bg-canvas"
+            >
+              Add to collection
+            </button>
+            <button
+              type="button"
+              onClick={() => onRequestBulkTrash(Array.from(selectedIds))}
+              className="essential-focus rounded-full bg-accent-red/20 px-3.5 py-1.5 font-label-btn text-xs text-accent-red hover:bg-accent-red hover:text-text-primary"
+            >
+              Move to trash
+            </button>
+            <button
+              type="button"
+              onClick={onClearSelection}
+              aria-label="Clear selection"
+              className="essential-focus rounded-full p-1 text-text-secondary hover:text-text-primary"
+            >
+              <span className="material-symbols-outlined text-[16px]">close</span>
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
