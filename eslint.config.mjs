@@ -7,7 +7,6 @@ const eslintConfig = [
       '.next/**',
       'node_modules/**',
       'out/**',
-      'stitch_essential_space_web_companion/**',
       'test-results/**',
       'playwright-report/**',
     ],
