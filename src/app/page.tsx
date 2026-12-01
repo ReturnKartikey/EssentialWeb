@@ -305,7 +305,6 @@ function EssentialWorkspace() {
 
         {view.type === 'profile' && (
           <ProfileView
-            onBack={() => navigateTo({ type: 'library' })}
             onOpenPersonalInfo={() => navigateTo({ type: 'personal_info' })}
             onOpenSettings={() => navigateTo({ type: 'settings' })}
             onOpenTrash={() => navigateTo({ type: 'trash' })}

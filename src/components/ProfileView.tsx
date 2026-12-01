@@ -6,7 +6,6 @@ import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { formatRelativeTime, resolveUserDisplayName } from '@/lib/formatters';
 
 interface ProfileViewProps {
-  onBack: () => void;
   onOpenPersonalInfo: () => void;
   onOpenSettings: () => void;
   onOpenTrash: () => void;
@@ -14,7 +13,6 @@ interface ProfileViewProps {
 }
 
 export function ProfileView({
-  onBack,
   onOpenPersonalInfo,
   onOpenSettings,
   onOpenTrash,
@@ -53,15 +51,7 @@ export function ProfileView({
   return (
     <section className="mx-auto w-full max-w-[960px] px-6 pb-32 pt-space-lg">
       {/* Top Bar */}
-      <div className="mb-space-lg flex items-center gap-3">
-        <button
-          type="button"
-          onClick={onBack}
-          aria-label="Back to workspace"
-          className="essential-focus flex h-10 w-10 items-center justify-center rounded-full bg-surface-card text-text-primary transition-colors hover:bg-surface-subtle active:scale-[0.96]"
-        >
-          <span className="material-symbols-outlined text-[20px]">arrow_back</span>
-        </button>
+      <div className="mb-space-lg flex items-center">
         <h1 className="font-headline-lg text-headline-lg text-text-primary">Account</h1>
       </div>
 

@@ -2,7 +2,6 @@
 
 import React from 'react';
 import { useSync } from '@/components/SyncProvider';
-import { formatRelativeTime } from '@/lib/formatters';
 
 interface WorkspaceHeaderProps {
   onOpenCapture: () => void;
@@ -25,7 +24,6 @@ export function WorkspaceHeader({
     user,
     syncState,
     syncError,
-    lastSyncTime,
     isOnline,
     pendingCount,
     conflictCards,
@@ -52,16 +50,19 @@ export function WorkspaceHeader({
     return null;
   }
 
+  const isCompactSyncing =
+    syncState === 'syncing' && isOnline && pendingCount === 0 && conflictCards.length === 0;
+
   const statusLabel =
     !isOnline || syncState === 'offline'
       ? `Offline${pendingCount > 0 ? ` · ${pendingCount} queued` : ''}`
-      : syncState === 'syncing'
-        ? 'Syncing...'
+      : isCompactSyncing
+        ? 'Syncing with Nothing Cloud'
         : conflictCards.length > 0
           ? `${conflictCards.length} conflict`
           : pendingCount > 0
             ? `${pendingCount} pending`
-            : `Synced · ${formatRelativeTime(lastSyncTime)}`;
+            : 'Sync retry';
 
   return (
     <header className="mx-auto w-full max-w-[1120px] px-6 pt-5 lg:px-margin">
@@ -71,27 +72,31 @@ export function WorkspaceHeader({
             showConditionalSyncPill ? 'justify-between' : 'justify-end'
           }`}
         >
-          {/* Left: Conditional Sync Status Capsule (only shown when syncing, offline, queued, or conflicted) */}
+          {/* Left: Compact spinning icon while syncing, expanded pill for offline/pending/conflicts */}
           {showConditionalSyncPill && (
             <button
               type="button"
-              onClick={() => void syncNow()}
+              onClick={() => void syncNow({ forceTrashSync: true })}
               disabled={syncState === 'syncing'}
-              title="Synchronize with Nothing Cloud now"
-              className="essential-focus inline-flex h-9 items-center gap-2 rounded-full bg-surface-card px-3.5 font-meta-mono text-meta-mono text-text-secondary tabular-nums transition-colors duration-150 hover:bg-surface-subtle hover:text-text-primary active:scale-[0.98] disabled:opacity-60"
+              aria-label={statusLabel}
+              className={`essential-focus inline-flex h-9 items-center justify-center rounded-full bg-surface-card font-meta-mono text-meta-mono text-text-secondary tabular-nums transition-colors duration-150 hover:bg-surface-subtle hover:text-text-primary active:scale-[0.98] disabled:opacity-60 ${
+                isCompactSyncing ? 'w-9' : 'gap-2 px-3.5'
+              }`}
             >
+              {!isCompactSyncing && (
+                <>
+                  <span
+                    className={`h-2 w-2 rounded-full ${
+                      conflictCards.length > 0 || sessionExpired || syncState === 'error'
+                        ? 'bg-accent-red'
+                        : 'bg-text-secondary'
+                    }`}
+                  />
+                  <span>{statusLabel}</span>
+                </>
+              )}
               <span
-                className={`h-2 w-2 rounded-full ${
-                  conflictCards.length > 0 || sessionExpired || syncState === 'error'
-                    ? 'bg-accent-red'
-                    : syncState === 'syncing'
-                      ? 'animate-pulse bg-text-primary'
-                      : 'bg-text-secondary'
-                }`}
-              />
-              <span>{statusLabel}</span>
-              <span
-                className={`material-symbols-outlined text-[15px] ${
+                className={`material-symbols-outlined text-[16px] ${
                   syncState === 'syncing' ? 'animate-spin' : ''
                 }`}
               >

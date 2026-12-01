@@ -572,12 +572,12 @@ export function CreateNoteModal({
                     <div className="relative flex flex-1 items-center">
                       <div className="h-1 w-full overflow-hidden rounded-full bg-surface-subtle">
                         <div
-                          className="h-full rounded-full bg-text-primary transition-[width] duration-100"
+                          className="h-full w-full origin-left rounded-full bg-text-primary transition-transform duration-100"
                           style={{
-                            width: `${Math.min(
-                              100,
-                              audioDuration > 0 ? (previewCurrentTime / audioDuration) * 100 : 0
-                            )}%`,
+                            transform: `scaleX(${Math.min(
+                              1,
+                              audioDuration > 0 ? previewCurrentTime / audioDuration : 0
+                            )})`,
                           }}
                         />
                       </div>

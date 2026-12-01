@@ -161,7 +161,7 @@ export function SettingsView({
           <p className="mb-space-sm px-2 font-section-label text-section-label uppercase text-text-secondary">
             SYNC & STORAGE
           </p>
-          <div className="overflow-hidden rounded-[28px] bg-surface-card divide-y divide-surface-subtle">
+          <div className="rounded-[28px] bg-surface-card divide-y divide-surface-subtle">
             <div className="flex flex-wrap items-center justify-between gap-3 px-space-lg py-4">
               <div>
                 <p className="font-body-md text-body-md font-medium text-text-primary">
@@ -178,6 +178,8 @@ export function SettingsView({
                 variant="subtle"
                 size="md"
                 options={[
+                  { value: '5000', label: 'Every 5s' },
+                  { value: '10000', label: 'Every 10s' },
                   { value: '15000', label: 'Every 15s' },
                   { value: '30000', label: 'Every 30s' },
                   { value: '60000', label: 'Every 60s' },
@@ -244,7 +246,7 @@ export function SettingsView({
             <button
               type="button"
               onClick={onOpenTrash}
-              className="essential-focus flex w-full items-center justify-between px-space-lg py-4 text-left transition-colors hover:bg-surface-subtle"
+              className="essential-focus flex w-full items-center justify-between rounded-b-[28px] px-space-lg py-4 text-left transition-colors hover:bg-surface-subtle"
             >
               <div>
                 <p className="font-body-md text-body-md font-medium text-text-primary">
@@ -273,7 +275,7 @@ export function SettingsView({
             </span>
           </div>
 
-          <div className="overflow-hidden rounded-[28px] bg-surface-card divide-y divide-surface-subtle">
+          <div className="rounded-[28px] bg-surface-card divide-y divide-surface-subtle">
             {conflictCards.length > 0 && (
               <div className="flex flex-wrap items-center justify-between gap-3 bg-surface-subtle/40 px-space-lg py-3.5">
                 <div className="flex items-center gap-2.5">
@@ -396,7 +398,7 @@ export function SettingsView({
           <p className="mb-space-sm px-2 font-section-label text-section-label uppercase text-text-secondary">
             TASKS AND EVENTS
           </p>
-          <div className="overflow-hidden rounded-[28px] bg-surface-card divide-y divide-surface-subtle">
+          <div className="rounded-[28px] bg-surface-card divide-y divide-surface-subtle">
             <button
               type="button"
               onClick={onOpenTasks}
@@ -430,7 +432,7 @@ export function SettingsView({
           <p className="mb-space-sm px-2 font-section-label text-section-label uppercase text-text-secondary">
             EXPORT & REMINDERS
           </p>
-          <div className="overflow-hidden rounded-[28px] bg-surface-card divide-y divide-surface-subtle">
+          <div className="rounded-[28px] bg-surface-card divide-y divide-surface-subtle">
             <div className="flex items-center justify-between gap-4 px-space-lg py-4">
               <div>
                 <p className="font-body-md text-body-md font-medium text-text-primary">

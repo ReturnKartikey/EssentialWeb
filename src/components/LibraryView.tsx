@@ -50,6 +50,7 @@ export function LibraryView({
   const { cards, collections, toggleTodo, createCollection } = useSync();
 
   const [activeFilter, setActiveFilter] = useState<LibraryFilterKey>('ALL');
+  const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [sortOrder, setSortOrder] = useState<SortOrder>('newest');
   const [showNewCollection, setShowNewCollection] = useState(false);
   const [newColName, setNewColName] = useState('');
@@ -71,12 +72,40 @@ export function LibraryView({
     return counts;
   }, [activeCards]);
 
+  const availableTags = useMemo(() => {
+    const map = new Map<string, { key: string; label: string; count: number }>();
+    for (const card of activeCards) {
+      const seenInCard = new Set<string>();
+      for (const rawTag of card.tags || []) {
+        const label = rawTag.trim().replace(/^#+/, '').trim();
+        const key = label.toLowerCase();
+        if (!key || seenInCard.has(key)) continue;
+        seenInCard.add(key);
+        const existing = map.get(key);
+        if (existing) {
+          existing.count += 1;
+        } else {
+          map.set(key, { key, label, count: 1 });
+        }
+      }
+    }
+    return Array.from(map.values()).sort(
+      (a, b) => b.count - a.count || a.label.localeCompare(b.label)
+    );
+  }, [activeCards]);
+
   const displayedCards = useMemo(() => {
     const filtered = filtersEnabled
-      ? activeCards.filter((c) => matchesLibraryFilter(c, activeFilter))
+      ? activeCards.filter((c) => {
+          if (!matchesLibraryFilter(c, activeFilter)) return false;
+          if (!selectedTag) return true;
+          return (c.tags || []).some(
+            (t) => t.trim().replace(/^#+/, '').toLowerCase() === selectedTag
+          );
+        })
       : activeCards;
     return sortCards(filtered, sortOrder);
-  }, [activeCards, activeFilter, filtersEnabled, sortOrder]);
+  }, [activeCards, activeFilter, filtersEnabled, selectedTag, sortOrder]);
 
   const collectionThumbnails = useMemo(() => {
     const map = new Map<string, (typeof activeCards)[number]>();
@@ -228,7 +257,7 @@ export function LibraryView({
             />
           </div>
 
-          {/* Filter Chips (Stitch code.html lines 34-54) */}
+          {/* Filter Chips & Synced Phone Tags */}
           {filtersEnabled && (
             <div
               id="library-filters"
@@ -238,14 +267,20 @@ export function LibraryView({
             >
               {FILTER_DEFS.map((f) => {
                 const count = filterCounts.get(f.key) || 0;
-                const isActive = activeFilter === f.key;
+                const isActive =
+                  f.key === 'ALL'
+                    ? activeFilter === 'ALL' && !selectedTag
+                    : activeFilter === f.key;
                 return (
                   <button
                     key={f.key}
                     type="button"
                     role="tab"
                     aria-selected={isActive}
-                    onClick={() => setActiveFilter(f.key)}
+                    onClick={() => {
+                      setActiveFilter(f.key);
+                      if (f.key === 'ALL') setSelectedTag(null);
+                    }}
                     className={`essential-focus flex h-10 shrink-0 items-center justify-center rounded-full px-space-md font-label-btn text-label-btn transition-colors ${
                       isActive
                         ? 'gap-space-xs bg-text-primary text-on-primary'
@@ -265,6 +300,43 @@ export function LibraryView({
                   </button>
                 );
               })}
+
+              {availableTags.length > 0 && (
+                <>
+                  <span
+                    aria-hidden="true"
+                    className="mx-1 h-5 w-px shrink-0 bg-outline-variant"
+                  />
+                  {availableTags.map((tag) => {
+                    const isTagActive = selectedTag === tag.key;
+                    return (
+                      <button
+                        key={`tag-${tag.key}`}
+                        type="button"
+                        role="tab"
+                        aria-selected={isTagActive}
+                        onClick={() =>
+                          setSelectedTag((prev) => (prev === tag.key ? null : tag.key))
+                        }
+                        className={`essential-focus flex h-10 shrink-0 items-center justify-center rounded-full px-space-md font-label-btn text-label-btn transition-colors ${
+                          isTagActive
+                            ? 'gap-space-xs bg-text-primary text-on-primary'
+                            : 'gap-1.5 bg-surface-card text-text-secondary hover:bg-surface-subtle hover:text-text-primary'
+                        }`}
+                      >
+                        <span className="leading-none">#{tag.label}</span>
+                        <sup
+                          className={`relative -top-1 font-meta-mono text-badge-mono leading-none tabular-nums ${
+                            isTagActive ? 'text-on-primary' : 'text-text-tertiary'
+                          }`}
+                        >
+                          {tag.count}
+                        </sup>
+                      </button>
+                    );
+                  })}
+                </>
+              )}
             </div>
           )}
 

@@ -89,7 +89,10 @@ export function SelectMenu<T extends string = string>({
       : 'right-0 w-44 origin-top-right';
 
   return (
-    <div ref={containerRef} className={`relative ${fullWidth ? 'block w-full' : 'inline-block'}`}>
+    <div
+      ref={containerRef}
+      className={`relative ${open ? 'z-30' : ''} ${fullWidth ? 'block w-full' : 'inline-block'}`}
+    >
       <button
         id={id}
         type="button"
@@ -127,7 +130,7 @@ export function SelectMenu<T extends string = string>({
         <div
           role="listbox"
           aria-label={ariaLabel}
-          className={`animate-essential-in absolute top-full z-50 mt-2 ${menuAlignClass} max-h-60 overflow-y-auto rounded-[20px] bg-surface-card p-1.5 shadow-[0_12px_32px_rgba(0,0,0,0.65)] ring-1 ring-surface-subtle`}
+          className={`animate-essential-in absolute top-full z-50 mt-2 ${menuAlignClass} max-h-60 overflow-y-auto rounded-[20px] border border-outline-variant bg-surface-container-highest p-1.5 shadow-[0_14px_36px_rgba(0,0,0,0.8)]`}
         >
           {options.map((opt, idx) => {
             const selected = opt.value === value;

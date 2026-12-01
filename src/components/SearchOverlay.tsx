@@ -73,10 +73,10 @@ export function SearchOverlay({ open, onClose, onOpenNote }: SearchOverlayProps)
     }
     const topTags = Array.from(tagCounts.entries())
       .sort((a, b) => b[1] - a[1])
-      .slice(0, 6)
-      .map(([tag]) => `#${tag}`);
+      .slice(0, 24)
+      .map(([tag]) => `#${tag.replace(/^#+/, '')}`);
 
-    return [...topTags, 'Images', 'Voice', 'Links', 'Tasks'].slice(0, 8);
+    return [...topTags, 'Images', 'Voice', 'Links', 'Tasks'];
   }, [activeCards]);
 
   const hasActiveFilter = scopeFilter !== 'ALL' || Boolean(collectionFilterId);
