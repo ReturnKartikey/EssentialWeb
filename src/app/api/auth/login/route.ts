@@ -7,9 +7,19 @@ import {
 import { authenticateNothingUser } from '@/lib/nothing-api';
 import { createSession, toSafeNothingUser } from '@/lib/session';
 import { redactSensitiveTokens, verifySameOrigin } from '@/lib/security';
+import { checkRateLimit } from '@/lib/rate-limit';
 import type { NothingUser } from '@/types';
 
 export const runtime = 'nodejs';
+
+function getClientIp(req: NextRequest): string {
+  const forwarded = req.headers.get('x-forwarded-for');
+  if (forwarded) {
+    const first = forwarded.split(',')[0]?.trim();
+    if (first) return first;
+  }
+  return req.headers.get('x-real-ip')?.trim() || 'local';
+}
 
 export async function POST(req: NextRequest) {
   if (!verifySameOrigin(req)) {
@@ -55,7 +65,7 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // 2. Verify Nothing 2FA / Email OTP code
+    // 2. Verify Nothing 2FA / Email OTP code (rate limited per IP + session)
     if (action === 'verify_otp') {
       const sessionId = typeof body.sessionId === 'string' ? body.sessionId.trim() : '';
       const code = typeof body.code === 'string' ? body.code.trim() : '';
@@ -63,6 +73,21 @@ export async function POST(req: NextRequest) {
         return NextResponse.json(
           { success: false, error: 'Verification session ID and OTP code are required.' },
           { status: 400 }
+        );
+      }
+
+      const otpLimit = checkRateLimit(
+        `otp:${getClientIp(req)}:${sessionId}`,
+        6,
+        5 * 60 * 1000
+      );
+      if (!otpLimit.allowed) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: 'Too many verification attempts. Please wait a few minutes and try again.',
+          },
+          { status: 429, headers: { 'Retry-After': String(otpLimit.retryAfterSeconds) } }
         );
       }
 
@@ -75,7 +100,7 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // 3. Resend OTP code
+    // 3. Resend OTP code (rate limited)
     if (action === 'resend_otp') {
       const sessionId = typeof body.sessionId === 'string' ? body.sessionId.trim() : '';
       if (!sessionId) {
@@ -85,11 +110,38 @@ export async function POST(req: NextRequest) {
         );
       }
 
+      const resendLimit = checkRateLimit(
+        `resend:${getClientIp(req)}:${sessionId}`,
+        5,
+        5 * 60 * 1000
+      );
+      if (!resendLimit.allowed) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: 'Too many resend requests. Please wait before requesting another code.',
+          },
+          { status: 429, headers: { 'Retry-After': String(resendLimit.retryAfterSeconds) } }
+        );
+      }
+
       const result = await resendNothingEmailOtp(sessionId);
       return NextResponse.json({
         success: true,
         ...result,
       });
+    }
+
+    // Rate-limit credential & token sign-in attempts per IP
+    const loginLimit = checkRateLimit(`login:${getClientIp(req)}`, 10, 5 * 60 * 1000);
+    if (!loginLimit.allowed) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'Too many sign-in attempts. Please wait a few minutes before trying again.',
+        },
+        { status: 429, headers: { 'Retry-After': String(loginLimit.retryAfterSeconds) } }
+      );
     }
 
     // 4. Direct JWT Token + optional Refresh Token handoff

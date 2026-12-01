@@ -4,7 +4,7 @@ import { jwtVerify } from 'jose';
 const COOKIE_NAME = 'nothing_session';
 
 function getEnvSecretKey(): string | null {
-  const envSecret = process.env.SESSION_SECRET?.trim();
+  const envSecret = (process.env.SESSION_SECRET || process.env.NOTHING_SESSION_SECRET)?.trim();
   if (envSecret && envSecret.length >= 16) {
     return envSecret;
   }
@@ -20,7 +20,6 @@ export async function proxy(req: NextRequest) {
     pathname.startsWith('/api/auth') ||
     pathname.startsWith('/api/proxy') ||
     pathname.startsWith('/api/link-preview') ||
-    pathname.startsWith('/api/sync-telegram') ||
     pathname.startsWith('/fonts') ||
     pathname.startsWith('/icon') ||
     pathname.startsWith('/apple-icon') ||
@@ -61,11 +60,10 @@ export async function proxy(req: NextRequest) {
         isAuthenticated = false;
       }
     } else {
-      // Edge runtime cannot read Node's auto-generated data/.session_secret file.
-      // Verify structural JWT format for route access; Node API routes perform
-      // strict HMAC verification and clear stale cookies cleanly.
-      const parts = sessionCookie.split('.');
-      isAuthenticated = parts.length === 3 && parts.every((p) => p.length > 0);
+      console.warn(
+        '[Security] SESSION_SECRET env var is not configured (>= 16 chars required); rejecting unverified session cookie.'
+      );
+      isAuthenticated = false;
     }
   }
 

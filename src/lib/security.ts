@@ -3,12 +3,12 @@
  * and safe handling of untrusted external metadata.
  */
 
-export const NOTHING_API_HOSTS = new Set([
+const NOTHING_API_HOSTS = new Set([
   'essential-space.nothingtech.link',
   'account-c2-api.nothingtech.link',
 ]);
 
-export const ALLOWED_PROXY_HOSTS = new Set([
+const ALLOWED_PROXY_HOSTS = new Set([
   'essential-space.nothingtech.link',
   'account-c2-api.nothingtech.link',
   'firebasestorage.googleapis.com',

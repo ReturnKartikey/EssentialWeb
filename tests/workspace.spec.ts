@@ -63,7 +63,7 @@ test.describe('Essential Space Workspace E2E Flows', () => {
     await expect(page.getByRole('button', { name: /Trash & cleanup/i })).toBeVisible();
 
     // 5. Open Settings & check Pending Sync Queue + Part 2 Export/Reminders + Audio Cache
-    await page.getByRole('button', { name: /Settings & sync queue/i }).click();
+    await page.getByRole('button', { name: /Settings & Sync/i }).click();
     await expect(page).toHaveURL(/\?view=settings/);
     await expect(page.getByText('PENDING SYNC QUEUE')).toBeVisible();
     await expect(page.getByText(/All local changes are synchronized/i)).toBeVisible();
@@ -73,14 +73,15 @@ test.describe('Essential Space Workspace E2E Flows', () => {
     await page.getByRole('button', { name: /Cache & analyze audio/i }).click();
     await expect(page.getByText(/Done · \d+ waveforms/i)).toBeVisible();
 
-    // 6. Browser Back -> Profile -> browser Back -> For You -> Events .ics check
+    // 6. Browser Back -> Profile -> browser Back -> For You -> Events view check
     await page.goBack();
     await expect(page).toHaveURL(/\?view=profile/);
     await page.goBack();
     await expect(page).toHaveURL(/\?view=for_you/);
     await page.getByRole('button', { name: 'View all events' }).click();
     await expect(page).toHaveURL(/\?view=events/);
-    await expect(page.getByRole('button', { name: /Add to Calendar \(\.ics\)/i })).toBeVisible();
+    await expect(page.getByRole('link', { name: /Open in Maps/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: /\.ics/i })).toHaveCount(0);
     await page.goBack();
     await expect(page).toHaveURL(/\?view=for_you/);
 
@@ -95,20 +96,20 @@ test.describe('Essential Space Workspace E2E Flows', () => {
     await page.getByRole('button', { name: 'Library' }).click();
     await expect(page).toHaveURL(/\/$/);
 
-    // 8. Collection color customization inside Trips & Goa
+    // 8. Collection detail view inside Trips & Goa
     await page.getByText('Trips & Goa').first().click();
     await expect(page).toHaveURL(/\?view=collection&id=/);
-    await page.getByRole('button', { name: 'Appearance' }).click();
-    await page.getByRole('button', { name: 'Set collection color Nothing Red' }).click();
-    await page.getByRole('button', { name: 'Back to collections' }).click();
+    await expect(page.getByRole('textbox', { name: 'Collection name' })).toHaveValue('Trips & Goa');
+    await expect(page.getByRole('button', { name: /Export/i })).toBeVisible();
+    await page.getByRole('button', { name: 'Back to Library' }).click();
     await expect(page).toHaveURL(/\/$/);
 
-    // 9. Rich AI Insights (MAIN THEMES) & Export .md / Re-analyze AI in Note Detail
+    // 9. Rich AI Insights (MAIN THEMES) & Share / Re-analyze AI in Note Detail
     await page.getByText('Spatial Grid & Dot-Matrix Semantics').first().click();
     await expect(page.getByText('MAIN THEMES')).toBeVisible();
     await expect(page.getByText('Motion Curves')).toBeVisible();
     await expect(page.getByRole('button', { name: /Re-analyze AI/i })).toBeVisible();
-    await expect(page.getByRole('button', { name: /Export note as Markdown/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Share capture' })).toBeVisible();
     await page.getByRole('button', { name: 'Back to list' }).click();
 
     // 10. Optimistic Capture closes immediately and appears in Library
@@ -132,9 +133,9 @@ test.describe('Essential Space Workspace E2E Flows', () => {
       mimeType: 'audio/wav',
       buffer: wavBuf,
     });
-    await expect(captureDialog.getByText('00:02')).toBeVisible();
+    await expect(captureDialog.getByText('00:02', { exact: true })).toBeVisible();
     await captureDialog.getByLabel('Title').fill('Real Audio Waveform Memo');
-    await captureDialog.getByRole('button', { name: /Save & Sync|Queue offline/i }).click();
+    await captureDialog.getByRole('button', { name: /^Save$/i }).click();
 
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await page.getByText('Real Audio Waveform Memo').first().click();
@@ -145,7 +146,7 @@ test.describe('Essential Space Workspace E2E Flows', () => {
     // Refresh preserves exact deep-linked note view
     await page.reload();
     await expect(page).toHaveURL(/\?view=note&id=/);
-    await expect(page.getByRole('heading', { name: 'Real Audio Waveform Memo' })).toBeVisible();
+    await expect(page.getByRole('textbox', { name: 'Capture title' })).toHaveValue('Real Audio Waveform Memo');
 
     // Zero console errors across entire flow
     expect(consoleErrors).toEqual([]);

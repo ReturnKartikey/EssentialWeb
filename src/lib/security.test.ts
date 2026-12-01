@@ -8,6 +8,7 @@ import {
   validateProxyTarget,
   verifySameOrigin,
 } from './security.ts';
+import { checkRateLimit } from './rate-limit.ts';
 
 describe('Security Utilities — XSS, SSRF & CSRF', () => {
   test('isSafeHttpUrl allows http/https and blocks javascript/data/vbscript URLs', () => {
@@ -96,5 +97,16 @@ describe('Security Utilities — XSS, SSRF & CSRF', () => {
     const cleaned = redactSensitiveTokens(raw);
     assert.equal(cleaned.includes('eyJhbGciOi'), false);
     assert.equal(cleaned.includes('[REDACTED]'), true);
+  });
+
+  test('checkRateLimit enforces sliding window limits and resets after expiry', () => {
+    const key = `test-rl-${Date.now()}`;
+    const base = 1_000_000;
+    assert.equal(checkRateLimit(key, 2, 10_000, base).allowed, true);
+    assert.equal(checkRateLimit(key, 2, 10_000, base + 1000).allowed, true);
+    const blocked = checkRateLimit(key, 2, 10_000, base + 2000);
+    assert.equal(blocked.allowed, false);
+    assert.ok(blocked.retryAfterSeconds >= 8);
+    assert.equal(checkRateLimit(key, 2, 10_000, base + 10_001).allowed, true);
   });
 });

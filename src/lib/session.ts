@@ -10,7 +10,7 @@ const globalForSecret = globalThis as unknown as {
 };
 
 function getSecretKey(): string {
-  const envSecret = process.env.SESSION_SECRET?.trim();
+  const envSecret = (process.env.SESSION_SECRET || process.env.NOTHING_SESSION_SECRET)?.trim();
   if (envSecret && envSecret.length >= 16) {
     return envSecret;
   }
@@ -129,7 +129,7 @@ export async function signSessionToken(user: NothingUser): Promise<string> {
     .sign(getEncodedKey());
 }
 
-export async function verifySessionToken(sessionJwt: string): Promise<NothingUser | null> {
+async function verifySessionToken(sessionJwt: string): Promise<NothingUser | null> {
   if (!sessionJwt) return null;
   try {
     const { payload } = await jwtVerify(sessionJwt, getEncodedKey(), {
