@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { SignJWT, jwtVerify } from 'jose';
 import { cookies, headers } from 'next/headers';
+import { getDataDir } from '@/lib/storage';
 import type { NothingUser, SafeNothingUser } from '@/types';
 
 const globalForSecret = globalThis as unknown as {
@@ -21,7 +22,7 @@ function getSecretKey(): string {
 
   // Persist an auto-generated random secret inside DATA_DIR (gitignored) so sessions
   // remain valid across restarts without ever hardcoding secrets in source control.
-  const dataDir = process.env.DATA_DIR || path.join(process.cwd(), 'data');
+  const dataDir = getDataDir();
   const secretFile = path.join(dataDir, '.session_secret');
 
   try {
@@ -180,6 +181,35 @@ export async function getSession(): Promise<NothingUser | null> {
   const session = cookieStore.get(COOKIE_NAME)?.value;
   if (!session) return null;
   return verifySessionToken(session);
+}
+
+function deriveAesKey(): Buffer {
+  return crypto.createHash('sha256').update(getSecretKey(), 'utf8').digest();
+}
+
+export function encryptOpaquePayload(payload: unknown): string {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', deriveAesKey(), iv);
+  const json = Buffer.from(JSON.stringify(payload), 'utf8');
+  const encrypted = Buffer.concat([cipher.update(json), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return Buffer.concat([iv, tag, encrypted]).toString('base64url');
+}
+
+export function decryptOpaquePayload<T>(token: string): T | null {
+  try {
+    const raw = Buffer.from(token, 'base64url');
+    if (raw.length < 29) return null;
+    const iv = raw.subarray(0, 12);
+    const tag = raw.subarray(12, 28);
+    const data = raw.subarray(28);
+    const decipher = crypto.createDecipheriv('aes-256-gcm', deriveAesKey(), iv);
+    decipher.setAuthTag(tag);
+    const decrypted = Buffer.concat([decipher.update(data), decipher.final()]).toString('utf8');
+    return JSON.parse(decrypted) as T;
+  } catch {
+    return null;
+  }
 }
 
 export async function deleteSession() {

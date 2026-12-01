@@ -1,6 +1,7 @@
 import type { NextConfig } from 'next';
 
 const isCloudflareExport = process.env.BUILD_TARGET === 'cloudflare';
+const isVercel = Boolean(process.env.VERCEL);
 const isDev = process.env.NODE_ENV !== 'production';
 
 const cspDirectives = [
@@ -26,7 +27,7 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
-  output: isCloudflareExport ? 'export' : 'standalone',
+  output: isCloudflareExport ? 'export' : isVercel ? undefined : 'standalone',
   reactStrictMode: true,
   images: {
     unoptimized: true,

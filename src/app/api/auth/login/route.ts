@@ -1,16 +1,49 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
+  getAuthflowSessionSnapshot,
+  restoreAuthflowSession,
   startNothingEmailLogin,
   verifyNothingEmailOtp,
   resendNothingEmailOtp,
+  type AuthflowSession,
 } from '@/lib/nothing-auth';
 import { authenticateNothingUser } from '@/lib/nothing-api';
-import { createSession, toSafeNothingUser } from '@/lib/session';
+import {
+  createSession,
+  decryptOpaquePayload,
+  encryptOpaquePayload,
+  isHttpsConnection,
+  toSafeNothingUser,
+} from '@/lib/session';
 import { redactSensitiveTokens, verifySameOrigin } from '@/lib/security';
 import { checkRateLimit } from '@/lib/rate-limit';
 import type { NothingUser } from '@/types';
 
+const OTP_FLOW_COOKIE = 'nothing_otp_flow';
+
 export const runtime = 'nodejs';
+
+function restoreOtpSessionFromCookie(req: NextRequest, sessionId: string) {
+  const cookieVal = req.cookies.get(OTP_FLOW_COOKIE)?.value;
+  if (!cookieVal) return;
+  const restored = decryptOpaquePayload<AuthflowSession>(cookieVal);
+  if (restored && restored.id === sessionId) {
+    restoreAuthflowSession(restored);
+  }
+}
+
+async function attachOtpFlowCookie(res: NextResponse, sessionId: string) {
+  const snapshot = getAuthflowSessionSnapshot(sessionId);
+  if (!snapshot) return;
+  const secure = await isHttpsConnection();
+  res.cookies.set(OTP_FLOW_COOKIE, encryptOpaquePayload(snapshot), {
+    httpOnly: true,
+    secure,
+    maxAge: 15 * 60,
+    sameSite: 'lax',
+    path: '/',
+  });
+}
 
 function getClientIp(req: NextRequest): string {
   const forwarded = req.headers.get('x-forwarded-for');
@@ -91,13 +124,16 @@ export async function POST(req: NextRequest) {
         );
       }
 
+      restoreOtpSessionFromCookie(req, sessionId);
       const user = await verifyNothingEmailOtp(sessionId, code);
       await createSession(user);
-      return NextResponse.json({
+      const res = NextResponse.json({
         success: true,
         status: 'SUCCESS',
         user: toSafeNothingUser(user),
       });
+      res.cookies.delete(OTP_FLOW_COOKIE);
+      return res;
     }
 
     // 3. Resend OTP code (rate limited)
@@ -125,11 +161,14 @@ export async function POST(req: NextRequest) {
         );
       }
 
+      restoreOtpSessionFromCookie(req, sessionId);
       const result = await resendNothingEmailOtp(sessionId);
-      return NextResponse.json({
+      const res = NextResponse.json({
         success: true,
         ...result,
       });
+      await attachOtpFlowCookie(res, sessionId);
+      return res;
     }
 
     // Rate-limit credential & token sign-in attempts per IP
@@ -185,13 +224,15 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    return NextResponse.json({
+    const otpRes = NextResponse.json({
       success: true,
       status: 'OTP_REQUIRED',
       sessionId: result.sessionId,
       maskedEmail: result.maskedEmail,
       cooldownAt: result.cooldownAt,
     });
+    await attachOtpFlowCookie(otpRes, result.sessionId);
+    return otpRes;
   } catch (err: unknown) {
     const rawMsg = err instanceof Error ? err.message : 'Authentication failed';
     const safeMsg = redactSensitiveTokens(rawMsg);

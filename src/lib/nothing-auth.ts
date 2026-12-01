@@ -3,10 +3,9 @@ import fs from 'fs/promises';
 import path from 'path';
 import type { NothingUser } from '@/types';
 import { authenticateNothingUser } from '@/lib/nothing-api';
-import { saveUserAuth } from '@/lib/storage';
+import { getDataDir, saveUserAuth } from '@/lib/storage';
 
-const DATA_DIR = process.env.DATA_DIR || path.join(process.cwd(), 'data');
-const DEVICE_FILE = path.join(DATA_DIR, 'device_identity.json');
+const DEVICE_FILE = () => path.join(getDataDir(), 'device_identity.json');
 
 interface CachedDeviceIdentity {
   deviceId: string;
@@ -16,11 +15,22 @@ interface CachedDeviceIdentity {
   nextRotationAt: number;
 }
 
+const globalForDevice = globalThis as unknown as {
+  __nothingDeviceIdentity?: CachedDeviceIdentity;
+};
+
 async function getOrCreateDeviceIdentity(
   cookies: Record<string, string>
 ): Promise<CachedDeviceIdentity> {
+  if (
+    globalForDevice.__nothingDeviceIdentity &&
+    Date.now() < globalForDevice.__nothingDeviceIdentity.nextRotationAt
+  ) {
+    return globalForDevice.__nothingDeviceIdentity;
+  }
+
   try {
-    const raw = await fs.readFile(DEVICE_FILE, 'utf-8');
+    const raw = await fs.readFile(DEVICE_FILE(), 'utf-8');
     const cached: CachedDeviceIdentity = JSON.parse(raw);
     if (
       cached.deviceId &&
@@ -28,6 +38,7 @@ async function getOrCreateDeviceIdentity(
       cached.deviceInfoB64 &&
       Date.now() < cached.nextRotationAt
     ) {
+      globalForDevice.__nothingDeviceIdentity = cached;
       return cached;
     }
   } catch {
@@ -110,8 +121,13 @@ async function getOrCreateDeviceIdentity(
       : Date.now() + 25 * 24 * 60 * 60 * 1000,
   };
 
-  await fs.mkdir(DATA_DIR, { recursive: true });
-  await fs.writeFile(DEVICE_FILE, JSON.stringify(identity, null, 2), 'utf-8');
+  globalForDevice.__nothingDeviceIdentity = identity;
+  try {
+    await fs.mkdir(getDataDir(), { recursive: true });
+    await fs.writeFile(DEVICE_FILE(), JSON.stringify(identity, null, 2), 'utf-8');
+  } catch {
+    // Non-fatal on read-only/serverless environments; cached in memory
+  }
   return identity;
 }
 
@@ -639,6 +655,18 @@ export async function startNothingEmailLogin(
   throw new Error(
     otpTriggerRes.data?.message || `Could not send verification code (HTTP ${otpTriggerRes.status})`
   );
+}
+
+export function getAuthflowSessionSnapshot(sessionId: string): AuthflowSession | null {
+  return authSessions.get(sessionId) || null;
+}
+
+export function restoreAuthflowSession(snapshot: AuthflowSession | null | undefined): void {
+  if (!snapshot?.id || !snapshot.stateToken || !snapshot.privateKeyPem) return;
+  if (Date.now() - snapshot.createdAt > 15 * 60 * 1000) return;
+  if (!authSessions.has(snapshot.id)) {
+    authSessions.set(snapshot.id, snapshot);
+  }
 }
 
 export async function verifyNothingEmailOtp(
