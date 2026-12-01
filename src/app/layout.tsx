@@ -1,10 +1,10 @@
 import type { Metadata, Viewport } from 'next';
-import { Inter, Newsreader, Space_Grotesk, Space_Mono } from 'next/font/google';
+import { Inter, Newsreader, Space_Grotesk } from 'next/font/google';
 import './globals.css';
 
 const spaceGrotesk = Space_Grotesk({
   subsets: ['latin'],
-  weight: ['300', '400', '500'],
+  weight: ['400', '500'],
   variable: '--font-space-grotesk',
   display: 'swap',
 });
@@ -24,20 +24,12 @@ const inter = Inter({
   display: 'swap',
 });
 
-const spaceMono = Space_Mono({
-  subsets: ['latin'],
-  weight: ['400', '700'],
-  variable: '--font-space-mono',
-  display: 'swap',
-});
-
 export const metadata: Metadata = {
   title: 'Essential Space Web',
   description:
     'Nothing OS desktop companion for synchronized notes, screenshots, voice recordings, collections, tasks, and events.',
   icons: {
     icon: '/favicon.ico',
-    apple: '/apple-touch-icon.png',
   },
 };
 
@@ -56,9 +48,11 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`dark ${spaceGrotesk.variable} ${newsreader.variable} ${inter.variable} ${spaceMono.variable}`}
+      className={`dark ${spaceGrotesk.variable} ${newsreader.variable} ${inter.variable}`}
     >
       <head>
+        {/* display=block avoids flashing raw icon ligature names; RootLayout loads globally in App Router */}
+        {/* eslint-disable-next-line @next/next/no-page-custom-font, @next/next/google-font-display */}
         <link
           rel="stylesheet"
           href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&display=block"
