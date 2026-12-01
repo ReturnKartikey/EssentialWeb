@@ -28,9 +28,6 @@ export const metadata: Metadata = {
   title: 'Essential Space Web',
   description:
     'Nothing OS desktop companion for synchronized notes, screenshots, voice recordings, collections, tasks, and events.',
-  icons: {
-    icon: '/favicon.ico',
-  },
 };
 
 export const viewport: Viewport = {

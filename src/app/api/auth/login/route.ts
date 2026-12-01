@@ -75,8 +75,14 @@ export async function POST(req: NextRequest) {
   try {
     const action = typeof body.action === 'string' ? body.action : undefined;
 
-    // 1. Isolated Demo Mode (no Nothing Cloud requests, strictly local dataset)
+    // 1. Isolated Demo Mode (strictly gated in deployed builds unless ALLOW_DEMO_LOGIN=true)
     if (action === 'demo' || body.demo === true) {
+      if (process.env.ALLOW_DEMO_LOGIN !== 'true' && process.env.NODE_ENV === 'production') {
+        return NextResponse.json(
+          { success: false, error: 'Demo mode is disabled in this deployment.' },
+          { status: 403 }
+        );
+      }
       const demoUser: NothingUser = {
         uuid: 'demo-local-user',
         email: 'kartik@nothing.tech',

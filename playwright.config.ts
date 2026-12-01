@@ -52,6 +52,7 @@ export default defineConfig({
       PORT: String(TEST_PORT),
       HOSTNAME: '127.0.0.1',
       SESSION_SECRET: 'playwright-e2e-test-session-secret-0123456789',
+      ALLOW_DEMO_LOGIN: 'true',
     },
   },
 });
