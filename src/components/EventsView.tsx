@@ -8,7 +8,6 @@ import {
   formatDetailedTimestamp,
   isUrgentTimestamp,
 } from '@/lib/formatters';
-import { eventToIcs, sanitizeFilename, triggerFileDownload } from '@/lib/export-utils';
 import { getSafeExternalUrl } from '@/lib/security';
 
 interface EventsViewProps {
@@ -198,20 +197,6 @@ export function EventsView({ onBack, onOpenNote, onCreateEvent }: EventsViewProp
                         <button
                           type="button"
                           onClick={() =>
-                            triggerFileDownload(
-                              `${sanitizeFilename(featured.event.title)}.ics`,
-                              eventToIcs(featured.event, featured.card),
-                              'text/calendar;charset=utf-8'
-                            )
-                          }
-                          className="essential-focus inline-flex h-9 items-center gap-1.5 rounded-full bg-surface-subtle px-4 font-label-btn text-xs text-text-primary transition-colors hover:bg-text-primary hover:text-on-primary"
-                        >
-                          <span className="material-symbols-outlined text-[15px]">event</span>
-                          <span>Add to Calendar (.ics)</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
                             void toggleTodo(featured.card.cardId, featured.event.eventId)
                           }
                           className="essential-focus h-9 rounded-full bg-surface-subtle px-4 font-label-btn text-xs text-text-secondary hover:text-text-primary"
@@ -261,21 +246,6 @@ export function EventsView({ onBack, onOpenNote, onCreateEvent }: EventsViewProp
                   </div>
 
                   <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      aria-label={`Export ${event.title} to calendar`}
-                      onClick={() =>
-                        triggerFileDownload(
-                          `${sanitizeFilename(event.title)}.ics`,
-                          eventToIcs(event, card),
-                          'text/calendar;charset=utf-8'
-                        )
-                      }
-                      className="essential-focus inline-flex items-center gap-1 rounded-full bg-surface-subtle px-3 py-1.5 font-label-btn text-xs text-text-secondary hover:text-text-primary"
-                    >
-                      <span className="material-symbols-outlined text-[15px]">event</span>
-                      <span>.ics</span>
-                    </button>
                     <button
                       type="button"
                       onClick={() => void toggleTodo(card.cardId, event.eventId)}

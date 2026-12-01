@@ -1,4 +1,4 @@
-import type { Card, CardEvent, Collection } from '@/types';
+import type { Card, Collection } from '@/types';
 
 function safeHttpHref(raw?: string): string | undefined {
   if (!raw || typeof raw !== 'string') return undefined;
@@ -42,63 +42,6 @@ export function parseTimestampToSeconds(raw?: string | number | null): number | 
   return num > 500 && !trimmed.toLowerCase().endsWith('s')
     ? Math.round(num / 1000)
     : Math.round(num);
-}
-
-function escapeIcsText(value: string): string {
-  return value
-    .replace(/\\/g, '\\\\')
-    .replace(/\r?\n/g, '\\n')
-    .replace(/,/g, '\\,')
-    .replace(/;/g, '\\;');
-}
-
-function formatIcsUtc(ts: number): string {
-  const d = new Date(ts);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}T${pad(
-    d.getUTCHours()
-  )}${pad(d.getUTCMinutes())}${pad(d.getUTCSeconds())}Z`;
-}
-
-/**
- * Generates an RFC 5545 .ics calendar invite for a scheduled card event or task.
- */
-export function eventToIcs(event: CardEvent, card: Card): string {
-  const startMs = event.time && Number.isFinite(event.time) ? event.time : card.createTime || Date.now();
-  const endMs = startMs + 30 * 60 * 1000;
-  const location = card.locations?.[0]?.locationName || '';
-  const safeMapUrl = safeHttpHref(card.locations?.[0]?.locationUrl);
-  const safeLink = safeHttpHref(card.link?.url);
-
-  const descParts = [
-    event.content || card.summary || card.content || '',
-    safeMapUrl ? `Map: ${safeMapUrl}` : '',
-    safeLink ? `Link: ${safeLink}` : '',
-  ].filter(Boolean);
-
-  const lines = [
-    'BEGIN:VCALENDAR',
-    'VERSION:2.0',
-    'PRODID:-//Essential Space Web//Calendar Export//EN',
-    'CALSCALE:GREGORIAN',
-    'METHOD:PUBLISH',
-    'BEGIN:VEVENT',
-    `UID:${escapeIcsText(event.eventId || card.cardId)}@essential-space.web`,
-    `DTSTAMP:${formatIcsUtc(Date.now())}`,
-    `DTSTART:${formatIcsUtc(startMs)}`,
-    `DTEND:${formatIcsUtc(endMs)}`,
-    `SUMMARY:${escapeIcsText(event.title || card.title || 'Essential Space Event')}`,
-  ];
-
-  if (descParts.length > 0) {
-    lines.push(`DESCRIPTION:${escapeIcsText(descParts.join('\n\n'))}`);
-  }
-  if (location) {
-    lines.push(`LOCATION:${escapeIcsText(location)}`);
-  }
-
-  lines.push('END:VEVENT', 'END:VCALENDAR');
-  return lines.join('\r\n');
 }
 
 /**

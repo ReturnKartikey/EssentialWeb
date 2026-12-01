@@ -1,16 +1,15 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import type { Card, CardEvent, Collection } from '../types/index.ts';
+import type { Card, Collection } from '../types/index.ts';
 import {
   cardToMarkdown,
-  eventToIcs,
   parseTimestampToSeconds,
   sanitizeFilename,
   workspaceToJson,
   workspaceToMarkdown,
 } from './export-utils.ts';
 
-describe('Export, Timestamp Parsing & Calendar ICS Utilities', () => {
+describe('Export & Timestamp Parsing Utilities', () => {
   it('parses hh:mm:ss, mm:ss, seconds, and ms timestamps accurately', () => {
     assert.equal(parseTimestampToSeconds('00:14'), 14);
     assert.equal(parseTimestampToSeconds('[02:05]'), 125);
@@ -18,35 +17,6 @@ describe('Export, Timestamp Parsing & Calendar ICS Utilities', () => {
     assert.equal(parseTimestampToSeconds('42s'), 42);
     assert.equal(parseTimestampToSeconds(18000), 18);
     assert.equal(parseTimestampToSeconds('invalid'), null);
-  });
-
-  it('generates RFC 5545 .ics calendar payload with escaped characters and location', () => {
-    const card: Card = {
-      cardId: 'card_1',
-      userId: 'u1',
-      type: 'TEXT',
-      title: 'Home Festival',
-      locations: [{ locationName: 'Vagator, Goa', locationUrl: 'https://maps.google.com/?q=Goa' }],
-      targetState: 0,
-      createTime: 1732920000000,
-      updateTime: 1732920000000,
-    };
-    const ev: CardEvent = {
-      eventId: 'ev_1',
-      cardId: 'card_1',
-      title: 'Sunset; Set, Stage',
-      content: 'Line 1\nLine 2',
-      check: 0,
-      time: 1732950000000,
-    };
-
-    const ics = eventToIcs(ev, card);
-    assert.ok(ics.includes('BEGIN:VCALENDAR'));
-    assert.ok(ics.includes('BEGIN:VEVENT'));
-    assert.ok(ics.includes('SUMMARY:Sunset\\; Set\\, Stage'));
-    assert.ok(ics.includes('LOCATION:Vagator\\, Goa'));
-    assert.ok(ics.includes('Line 1\\nLine 2'));
-    assert.ok(ics.includes('END:VCALENDAR'));
   });
 
   it('exports card & workspace to Markdown and sanitized JSON without rawClientRequestResponse', () => {
