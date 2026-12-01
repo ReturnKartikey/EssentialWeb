@@ -1,11 +1,5 @@
 import type { Env } from '../types';
-
-const CORS_HEADERS = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Authorization, Content-Type, Accept',
-  'Access-Control-Max-Age': '86400',
-};
+import { getWorkerCorsHeaders, verifyWorkerOrigin } from '../security';
 
 const SSO_ORIGIN = 'https://account.nothing.tech';
 const API_V2_BASE = 'https://account.nothing.tech/api/v2';
@@ -516,25 +510,37 @@ function isOtpAction(action: any): boolean {
 }
 
 export async function handleAuthLogin(req: Request, env: Env): Promise<Response> {
+  const corsHeaders = getWorkerCorsHeaders(req, env, 'GET, POST, OPTIONS');
+
   if (req.method === 'OPTIONS') {
-    return new Response(null, { status: 204, headers: CORS_HEADERS });
+    return new Response(null, { status: 204, headers: corsHeaders });
   }
 
-  if (req.method !== 'POST') {
-    return new Response(JSON.stringify({ success: false, error: 'Method not allowed' }), {
-      status: 405,
-      headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' },
+  if (!verifyWorkerOrigin(req, env)) {
+    return new Response(JSON.stringify({ success: false, error: 'Cross-site request rejected' }), {
+      status: 403,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     });
+  }
+
+  const jsonResponse = (payload: unknown, status: number) =>
+    new Response(JSON.stringify(payload), {
+      status,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    });
+
+  if (req.method !== 'POST') {
+    return jsonResponse({ success: false, error: 'Method not allowed' }, 405);
   }
 
   const deviceApiKey = env.NOTHING_DEVICE_API_KEY?.trim() || env.DEVICE_API_KEY?.trim();
   if (!deviceApiKey) {
-    return new Response(
-      JSON.stringify({
+    return jsonResponse(
+      {
         success: false,
         error: 'Worker secret NOTHING_DEVICE_API_KEY is not configured.',
-      }),
-      { status: 500, headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' } }
+      },
+      500
     );
   }
 
@@ -545,18 +551,12 @@ export async function handleAuthLogin(req: Request, env: Env): Promise<Response>
     // 1. Verify 2FA OTP
     if (action === 'verify_otp') {
       if (!sessionId || !code) {
-        return new Response(
-          JSON.stringify({ success: false, error: 'Please enter the 6-digit verification code' }),
-          { status: 400, headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' } }
-        );
+        return jsonResponse({ success: false, error: 'Please enter the 6-digit verification code' }, 400);
       }
 
       const session = authSessions.get(sessionId);
       if (!session) {
-        return new Response(
-          JSON.stringify({ success: false, error: 'Verification session expired. Please sign in again.' }),
-          { status: 400, headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' } }
-        );
+        return jsonResponse({ success: false, error: 'Verification session expired. Please sign in again.' }, 400);
       }
 
       const { status, data } = await postAuthflowInput(deviceApiKey, session, {
@@ -565,40 +565,25 @@ export async function handleAuthLogin(req: Request, env: Env): Promise<Response>
       if (status === 200 && data?.action?.type === 'finished') {
         const authCode = await resolveAuthorizationCode(session, data.action.data);
         const user = await exchangeCodeForUser(deviceApiKey, session, authCode);
-        return new Response(JSON.stringify({ success: true, user }), {
-          status: 200,
-          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' },
-        });
+        return jsonResponse({ success: true, user }, 200);
       }
 
-      return new Response(
-        JSON.stringify({ success: false, error: data?.message || 'Invalid verification code' }),
-        { status: 400, headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' } }
-      );
+      return jsonResponse({ success: false, error: data?.message || 'Invalid verification code' }, 400);
     }
 
     // 2. Resend OTP
     if (action === 'resend_otp') {
       const session = authSessions.get(sessionId);
       if (!session) {
-        return new Response(JSON.stringify({ success: false, error: 'Session expired' }), {
-          status: 400,
-          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' },
-        });
+        return jsonResponse({ success: false, error: 'Session expired' }, 400);
       }
       await postAuthflowInput(deviceApiKey, session, { resend: true });
-      return new Response(JSON.stringify({ success: true, cooldownAt: Date.now() + 60000 }), {
-        status: 200,
-        headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' },
-      });
+      return jsonResponse({ success: true, cooldownAt: Date.now() + 60000 }, 200);
     }
 
     // 3. Email & Password Login
     if (!email || !password) {
-      return new Response(JSON.stringify({ success: false, error: 'Email and password are required' }), {
-        status: 400,
-        headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' },
-      });
+      return jsonResponse({ success: false, error: 'Email and password are required' }, 400);
     }
 
     const session = await initAuthflowSession(deviceApiKey, String(email).trim());
@@ -611,18 +596,12 @@ export async function handleAuthLogin(req: Request, env: Env): Promise<Response>
 
     if (identRes.status === 404) {
       authSessions.delete(session.id);
-      return new Response(
-        JSON.stringify({ success: false, error: 'No Nothing Account found with this email address.' }),
-        { status: 400, headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' } }
-      );
+      return jsonResponse({ success: false, error: 'No Nothing Account found with this email address.' }, 400);
     }
 
     if (identRes.status !== 200 || !identRes.data?.action) {
       authSessions.delete(session.id);
-      return new Response(
-        JSON.stringify({ success: false, error: identRes.data?.message || 'Identification failed' }),
-        { status: 400, headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' } }
-      );
+      return jsonResponse({ success: false, error: identRes.data?.message || 'Identification failed' }, 400);
     }
 
     // Step 2: Submit password
@@ -636,43 +615,31 @@ export async function handleAuthLogin(req: Request, env: Env): Promise<Response>
       if (pwdAction.type === 'finished') {
         const code = await resolveAuthorizationCode(session, pwdAction.data);
         const user = await exchangeCodeForUser(deviceApiKey, session, code);
-        return new Response(JSON.stringify({ success: true, user }), {
-          status: 200,
-          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' },
-        });
+        return jsonResponse({ success: true, user }, 200);
       }
 
       if (isOtpAction(pwdAction)) {
         const actionData = pwdAction.data || {};
-        return new Response(
-          JSON.stringify({
+        return jsonResponse(
+          {
             success: true,
             otpRequired: true,
             sessionId: session.id,
             maskedEmail: actionData.masked_destination || String(email).trim(),
             cooldownAt: actionData.cooldown_at ? Number(actionData.cooldown_at) : undefined,
-          }),
-          { status: 200, headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' } }
+          },
+          200
         );
       }
     }
 
     if (pwdRes.status === 401 || pwdRes.status === 400) {
       authSessions.delete(session.id);
-      return new Response(
-        JSON.stringify({ success: false, error: 'Incorrect password for Nothing Account.' }),
-        { status: 400, headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' } }
-      );
+      return jsonResponse({ success: false, error: 'Incorrect password for Nothing Account.' }, 400);
     }
 
-    return new Response(
-      JSON.stringify({ success: false, error: pwdRes.data?.message || 'Authentication failed' }),
-      { status: 400, headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' } }
-    );
+    return jsonResponse({ success: false, error: pwdRes.data?.message || 'Authentication failed' }, 400);
   } catch (err: any) {
-    return new Response(
-      JSON.stringify({ success: false, error: err?.message || 'Authentication error' }),
-      { status: 500, headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' } }
-    );
+    return jsonResponse({ success: false, error: err?.message || 'Authentication error' }, 500);
   }
 }

@@ -1,11 +1,5 @@
 import type { Env } from '../types';
-
-const CORS_HEADERS = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Accept',
-  'Access-Control-Max-Age': '86400',
-};
+import { getWorkerCorsHeaders, validateExternalPreviewUrl, verifyWorkerOrigin } from '../security';
 
 const BROWSER_USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -116,11 +110,20 @@ function getDomainHeuristicPreview(targetUrl: string): { preview?: string; favic
   return {};
 }
 
-export async function handleLinkPreview(req: Request, _env: Env): Promise<Response> {
+export async function handleLinkPreview(req: Request, env: Env): Promise<Response> {
+  const corsHeaders = getWorkerCorsHeaders(req, env, 'GET, OPTIONS', 'Content-Type, Accept');
+
   if (req.method === 'OPTIONS') {
     return new Response(null, {
       status: 204,
-      headers: CORS_HEADERS,
+      headers: corsHeaders,
+    });
+  }
+
+  if (!verifyWorkerOrigin(req, env)) {
+    return new Response(JSON.stringify({ error: 'Cross-site request rejected' }), {
+      status: 403,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     });
   }
 
@@ -130,7 +133,7 @@ export async function handleLinkPreview(req: Request, _env: Env): Promise<Respon
   if (!targetUrl) {
     return new Response(JSON.stringify({ error: 'Missing target URL (?url=)' }), {
       status: 400,
-      headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' },
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     });
   }
 
@@ -139,17 +142,17 @@ export async function handleLinkPreview(req: Request, _env: Env): Promise<Respon
     targetUrl = `https://${targetUrl}`;
   }
 
-  let parsedTarget: URL;
-  try {
-    parsedTarget = new URL(targetUrl);
-  } catch {
-    return new Response(JSON.stringify({ error: 'Invalid target URL' }), {
-      status: 400,
-      headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' },
+  const validated = validateExternalPreviewUrl(targetUrl);
+  if (!validated.ok) {
+    return new Response(JSON.stringify({ error: validated.error }), {
+      status: 403,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     });
   }
+  let currentUrl = validated.url;
+  targetUrl = currentUrl.toString();
 
-  const domain = parsedTarget.hostname.replace(/^www\./, '');
+  const domain = currentUrl.hostname.replace(/^www\./, '');
   const heuristics = getDomainHeuristicPreview(targetUrl);
 
   let title = domain;
@@ -158,23 +161,43 @@ export async function handleLinkPreview(req: Request, _env: Env): Promise<Respon
   let siteName = domain;
   let favicon = heuristics.favicon || `https://www.google.com/s2/favicons?domain=${domain}&sz=128`;
 
-  // 1. Direct HTML fetch & parse
+  // 1. Direct HTML fetch & parse (manual redirect validation against SSRF)
   try {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 6000);
 
-    const res = await fetch(targetUrl, {
-      signal: controller.signal,
-      headers: {
-        'User-Agent': BROWSER_USER_AGENT,
-        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
-        'Accept-Language': 'uk,en-US;q=0.9,en;q=0.8',
-      },
-    });
+    let res: Response | null = null;
+    for (let hop = 0; hop < 3; hop++) {
+      res = await fetch(currentUrl.toString(), {
+        signal: controller.signal,
+        redirect: 'manual',
+        headers: {
+          'User-Agent': BROWSER_USER_AGENT,
+          Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
+          'Accept-Language': 'uk,en-US;q=0.9,en;q=0.8',
+        },
+      });
+      if (res.status >= 300 && res.status < 400) {
+        const loc = res.headers.get('location');
+        if (!loc) break;
+        const nextCheck = validateExternalPreviewUrl(new URL(loc, currentUrl).toString());
+        if (!nextCheck.ok) {
+          clearTimeout(timeout);
+          return new Response(JSON.stringify({ error: nextCheck.error }), {
+            status: 403,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+          });
+        }
+        currentUrl = nextCheck.url;
+        targetUrl = currentUrl.toString();
+        continue;
+      }
+      break;
+    }
 
     clearTimeout(timeout);
 
-    if (res.ok) {
+    if (res && res.ok) {
       // Read first ~256KB of HTML
       const reader = res.body?.getReader();
       let html = '';
@@ -259,9 +282,9 @@ export async function handleLinkPreview(req: Request, _env: Env): Promise<Respon
   return new Response(JSON.stringify(result), {
     status: 200,
     headers: {
-      ...CORS_HEADERS,
+      ...corsHeaders,
       'Content-Type': 'application/json',
-      'Cache-Control': 'public, max-age=3600',
+      'Cache-Control': 'private, max-age=300',
     },
   });
 }
