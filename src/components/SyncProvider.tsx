@@ -121,7 +121,7 @@ interface SyncContextValue {
   conflictCards: Card[];
   syncIntervalMs: number;
   setSyncIntervalMs: (ms: number) => void;
-  syncNow: () => Promise<SyncResult>;
+  syncNow: (options?: { forceTrashSync?: boolean }) => Promise<SyncResult>;
   precacheAllMedia: (
     onProgress?: (done: number, total: number) => void
   ) => Promise<{ cachedImages: number; cachedAudio: number; analyzedWaveforms: number }>;
@@ -215,7 +215,12 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     userRef.current = user;
   }, [user]);
+  const lastSyncTimeRef = useRef<number | null>(null);
+  useEffect(() => {
+    lastSyncTimeRef.current = lastSyncTime;
+  }, [lastSyncTime]);
   const flushInFlightRef = useRef<Promise<void> | null>(null);
+  const syncInFlightRef = useRef<Promise<SyncResult> | null>(null);
 
   const setSyncIntervalMs = useCallback((ms: number) => {
     setSyncIntervalMsState(ms);
@@ -348,7 +353,11 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     [refreshFromDb]
   );
 
-  const syncNow = useCallback(async (): Promise<SyncResult> => {
+  const syncNow = useCallback(async (options?: { forceTrashSync?: boolean }): Promise<SyncResult> => {
+    if (syncInFlightRef.current) {
+      return syncInFlightRef.current;
+    }
+
     const active = userRef.current;
     if (!active) {
       return {
@@ -360,50 +369,62 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       };
     }
 
-    if (active.isDemo) {
-      setSyncState('syncing');
-      const res = await loadDemoWorkspaceIntoDb(false);
-      await refreshFromDb();
-      setSyncState('idle');
-      setSyncError(null);
-      return res;
-    }
-
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      setIsOnline(false);
-      setSyncState('offline');
-      const snapshot = await syncDbSnapshot();
-      return {
-        success: false,
-        ...snapshot,
-        error: 'Offline. Pending edits are queued locally.',
-      };
-    }
-
-    setSyncState('syncing');
-    setSyncError(null);
-
-    try {
-      const result = await syncNothingCloud(toRuntimeUser(active));
-      await refreshFromDb();
-      setSessionExpired(false);
-      setSyncState('idle');
-      return result;
-    } catch (err: unknown) {
-      const msg = redactSensitiveTokens(
-        err instanceof Error ? err.message : 'Synchronization failed'
-      );
-      if (msg.includes('AUTH_EXPIRED') || msg.includes('401')) {
-        setSessionExpired(true);
+    const run = (async (): Promise<SyncResult> => {
+      if (active.isDemo) {
+        setSyncState('syncing');
+        const res = await loadDemoWorkspaceIntoDb(false);
+        await refreshFromDb();
+        setSyncState('idle');
+        setSyncError(null);
+        return res;
       }
-      setSyncError(msg);
-      setSyncState(navigator.onLine === false ? 'offline' : 'error');
-      const snapshot = await syncDbSnapshot();
-      return {
-        success: false,
-        ...snapshot,
-        error: msg,
-      };
+
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        setIsOnline(false);
+        setSyncState('offline');
+        const snapshot = await syncDbSnapshot();
+        return {
+          success: false,
+          ...snapshot,
+          error: 'Offline. Pending edits are queued locally.',
+        };
+      }
+
+      setSyncState('syncing');
+      setSyncError(null);
+
+      try {
+        const result = await syncNothingCloud(toRuntimeUser(active), {
+          onProgress: refreshFromDb,
+          forceTrashSync: options?.forceTrashSync,
+        });
+        await refreshFromDb();
+        setSessionExpired(false);
+        setSyncState('idle');
+        return result;
+      } catch (err: unknown) {
+        const msg = redactSensitiveTokens(
+          err instanceof Error ? err.message : 'Synchronization failed'
+        );
+        if (msg.includes('AUTH_EXPIRED') || msg.includes('401')) {
+          setSessionExpired(true);
+        }
+        setSyncError(msg);
+        setSyncState(navigator.onLine === false ? 'offline' : 'error');
+        const snapshot = await syncDbSnapshot();
+        return {
+          success: false,
+          ...snapshot,
+          error: msg,
+        };
+      }
+    })();
+
+    syncInFlightRef.current = run;
+    try {
+      return await run;
+    } finally {
+      syncInFlightRef.current = null;
     }
   }, [refreshFromDb, syncDbSnapshot]);
 
@@ -493,7 +514,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       setSyncState('offline');
     };
 
-    const handleVisibility = () => {
+    const handleReturnToApp = () => {
       if (
         !document.hidden &&
         navigator.onLine &&
@@ -501,8 +522,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
         !userRef.current.isDemo &&
         !sessionExpired
       ) {
-        const last = lastSyncTime || 0;
-        if (Date.now() - last > 10_000) {
+        if (Date.now() - (lastSyncTimeRef.current || 0) > 2_000) {
           void syncNow();
         }
       }
@@ -516,7 +536,8 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
 
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
-    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('focus', handleReturnToApp);
+    document.addEventListener('visibilitychange', handleReturnToApp);
     window.addEventListener('essential:session-expired', handleSessionExpired);
 
     let bc: BroadcastChannel | null = null;
@@ -534,11 +555,12 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     return () => {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
-      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('focus', handleReturnToApp);
+      document.removeEventListener('visibilitychange', handleReturnToApp);
       window.removeEventListener('essential:session-expired', handleSessionExpired);
       bc?.close();
     };
-  }, [lastSyncTime, refreshFromDb, sessionExpired, syncNow]);
+  }, [refreshFromDb, sessionExpired, syncNow]);
 
   // Background polling for real two-way phone -> cloud -> web sync
   useEffect(() => {

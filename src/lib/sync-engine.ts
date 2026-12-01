@@ -5,6 +5,7 @@ import {
   cacheMediaBlob,
   db,
   getCachedMediaBlob,
+  getDbMeta,
   saveDbCards,
   saveDbCollections,
   setDbMeta,
@@ -22,18 +23,122 @@ let inFlightSync: Promise<SyncResult> | null = null;
  * remote state, paginates all active & trashed cards, refreshes signed media URLs,
  * and reconciles changes without silently overwriting newer remote edits.
  */
-export async function syncNothingCloud(user: NothingUser): Promise<SyncResult> {
+const TRASH_SYNC_INTERVAL_MS = 2 * 60 * 1000;
+
+export interface SyncOptions {
+  onProgress?: () => Promise<void> | void;
+  forceTrashSync?: boolean;
+}
+
+export async function syncNothingCloud(
+  user: NothingUser,
+  options?: SyncOptions
+): Promise<SyncResult> {
   if (inFlightSync) {
     return inFlightSync;
   }
 
-  inFlightSync = runSyncNothingCloud(user).finally(() => {
+  inFlightSync = runSyncNothingCloud(user, options).finally(() => {
     inFlightSync = null;
   });
   return inFlightSync;
 }
 
-async function runSyncNothingCloud(user: NothingUser): Promise<SyncResult> {
+function parseRawInner(raw: any): any {
+  try {
+    if (typeof raw?.client_request_response === 'string') {
+      return JSON.parse(raw.client_request_response);
+    }
+    return raw?.client_request_response || {};
+  } catch {
+    return {};
+  }
+}
+
+function collectFilesToSign(
+  items: any[],
+  excludeKeys?: Set<string>
+): Array<{ region: string; gcsKey: string }> {
+  const filesToSign: Array<{ region: string; gcsKey: string }> = [];
+  const seenKeys = new Set<string>(excludeKeys);
+
+  for (const item of items) {
+    if (Array.isArray(item.files)) {
+      for (const f of item.files) {
+        if (f.gcsKey && !seenKeys.has(f.gcsKey)) {
+          seenKeys.add(f.gcsKey);
+          filesToSign.push({ region: f.region || 'europe-west3', gcsKey: f.gcsKey });
+        }
+      }
+    }
+    const inner = parseRawInner(item);
+    if (Array.isArray(inner.card_resources)) {
+      for (const r of inner.card_resources) {
+        if (r.remote_gcsKey && !seenKeys.has(r.remote_gcsKey)) {
+          seenKeys.add(r.remote_gcsKey);
+          filesToSign.push({ region: r.remote_region || 'europe-west3', gcsKey: r.remote_gcsKey });
+        }
+      }
+    }
+  }
+
+  return filesToSign;
+}
+
+async function signFilesBatch(
+  headers: Record<string, string>,
+  filesToSign: Array<{ region: string; gcsKey: string }>,
+  targetMap = new Map<string, string>()
+): Promise<Map<string, string>> {
+  if (filesToSign.length === 0) return targetMap;
+  try {
+    const fileRes = await nothingFetch(`${NOTHING_BASE_URL}/storage/card/v1/files`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ files: filesToSign }),
+    });
+
+    if (fileRes.ok) {
+      const fileData = await fileRes.json();
+      if (Array.isArray(fileData.data)) {
+        for (const item of fileData.data) {
+          const resolvedUrl = item.signUrl || item.signedUrl;
+          if (item.gcsKey && resolvedUrl) {
+            targetMap.set(item.gcsKey, resolvedUrl);
+          }
+        }
+      }
+    }
+  } catch (fileErr) {
+    console.warn('Failed to resolve signed URLs for files:', fileErr);
+  }
+  return targetMap;
+}
+
+function attachCollectionsToCards(cards: Card[], collections: Collection[]) {
+  if (collections.length === 0) return;
+  const collMap = new Map(collections.map((c) => [c.collectionId, c.name]));
+  for (const card of cards) {
+    if (card.collectionIds && card.collectionIds.length > 0) {
+      card.collectionNames = card.collectionIds
+        .map((id) => collMap.get(id))
+        .filter((n): n is string => Boolean(n));
+      card.collectionName = card.collectionNames.join(', ');
+    } else if (card.collectionId && collMap.has(card.collectionId)) {
+      const colName = collMap.get(card.collectionId);
+      if (colName) {
+        card.collectionName = colName;
+        card.collectionNames = [colName];
+        card.collectionIds = [card.collectionId];
+      }
+    }
+  }
+}
+
+async function runSyncNothingCloud(
+  user: NothingUser,
+  options?: SyncOptions
+): Promise<SyncResult> {
   if (user.isDemo || user.token === 'DEMO_MODE') {
     const demoResult = await loadDemoWorkspaceIntoDb(false);
     return demoResult;
@@ -49,149 +154,211 @@ async function runSyncNothingCloud(user: NothingUser): Promise<SyncResult> {
 
   const headers = generateNothingAuthHeaders(activeToken);
 
-  // 1a. Fetch ALL active cards (paginated without a hard 1000-card cutoff)
-  const rawCardItems: any[] = [];
-  let pageNo = 1;
-  let hasMore = true;
-
-  while (hasMore && pageNo <= 100) {
-    const res = await nothingFetch(`${NOTHING_BASE_URL}/storage/card/v1/list`, {
+  // 1a. Fetch Page 1 of active cards + collections in parallel for instant first render
+  const [firstPageRes, collRes] = await Promise.all([
+    nothingFetch(`${NOTHING_BASE_URL}/storage/card/v1/list`, {
       method: 'POST',
       headers,
-      body: JSON.stringify({ pageNo, pageSize: 100 }),
-    });
+      body: JSON.stringify({ pageNo: 1, pageSize: 100 }),
+    }),
+    nothingFetch(`${NOTHING_BASE_URL}/storage/collection/v1/list`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({}),
+    }).catch(() => null),
+  ]);
 
-    if (res.status === 401 || res.status === 403) {
-      throw new Error('AUTH_EXPIRED: Session expired. Please sign in again.');
-    }
-
-    if (!res.ok) {
-      const errText = await res.text().catch(() => '');
-      throw new Error(`Failed to fetch cards from Nothing Cloud (${res.status}): ${errText}`);
-    }
-
-    const data = await res.json();
-    const items: any[] = data?.data?.page_data || [];
-    rawCardItems.push(...items);
-
-    if (items.length < 100) {
-      hasMore = false;
-    } else {
-      pageNo++;
-    }
+  if (firstPageRes.status === 401 || firstPageRes.status === 403) {
+    throw new Error('AUTH_EXPIRED: Session expired. Please sign in again.');
   }
 
-  // 1b. Fetch ALL trash / bin cards from Nothing Cloud restore endpoint
+  if (!firstPageRes.ok) {
+    const errText = await firstPageRes.text().catch(() => '');
+    throw new Error(`Failed to fetch cards from Nothing Cloud (${firstPageRes.status}): ${errText}`);
+  }
+
+  const firstPageData = await firstPageRes.json();
+  const firstItems: any[] = firstPageData?.data?.page_data || [];
+
+  // Parse collections right away so Page 1 has full collection names
+  let mappedCollections: Collection[] = [];
+  let collectionsFetched = false;
   try {
-    let trashPage = 1;
-    let moreTrash = true;
-    while (moreTrash && trashPage <= 50) {
-      const restoreRes = await nothingFetch(`${NOTHING_BASE_URL}/storage/restore/v1/list`, {
+    if (collRes && collRes.ok) {
+      const collData = await collRes.json();
+      const rawColl = Array.isArray(collData.data) ? collData.data : [];
+      mappedCollections = rawColl.map((rc: any) => ({
+        collectionId: rc.collectionId || rc.collection_id,
+        userId: user.uuid,
+        name: rc.name || rc.collectionName || 'Collection',
+        color: rc.color || '#FFFFFF',
+        updateTime: rc.updateTime || Date.now(),
+      }));
+      collectionsFetched = true;
+    }
+  } catch (collErr) {
+    console.warn('Failed to fetch collections:', collErr);
+  }
+
+  // 1b. Start remaining active pages & Trash bin in parallel while signing Page 1 media
+  const fetchRemainingActivePages = async (): Promise<any[]> => {
+    if (firstItems.length < 100) return [];
+    const extra: any[] = [];
+    let pageNo = 2;
+    let hasMore = true;
+    while (hasMore && pageNo <= 100) {
+      const res = await nothingFetch(`${NOTHING_BASE_URL}/storage/card/v1/list`, {
         method: 'POST',
         headers,
-        body: JSON.stringify({ pageNo: trashPage, pageSize: 100 }),
+        body: JSON.stringify({ pageNo, pageSize: 100 }),
       });
-      if (!restoreRes.ok) break;
-      const restoreJson = await restoreRes.json();
-      const trashItems: any[] = Array.isArray(restoreJson?.data)
-        ? restoreJson.data
-        : restoreJson?.data?.page_data || [];
-      for (const item of trashItems) {
-        rawCardItems.push({ ...item, _isTrash: true });
-      }
-      if (trashItems.length < 100 || Array.isArray(restoreJson?.data)) {
-        moreTrash = false;
+      if (!res.ok) break;
+      const data = await res.json();
+      const items: any[] = data?.data?.page_data || [];
+      extra.push(...items);
+      if (items.length < 100) {
+        hasMore = false;
       } else {
-        trashPage++;
+        pageNo++;
       }
     }
-  } catch (restoreErr) {
-    console.warn('Failed to fetch trash cards from Nothing Cloud:', restoreErr);
-  }
+    return extra;
+  };
 
-  // 2. Collect all referenced files across cards (images, audios)
-  const filesToSign: Array<{ region: string; gcsKey: string }> = [];
-  const seenKeys = new Set<string>();
-  for (const item of rawCardItems) {
-    if (Array.isArray(item.files)) {
-      for (const f of item.files) {
-        if (f.gcsKey && !seenKeys.has(f.gcsKey)) {
-          seenKeys.add(f.gcsKey);
-          filesToSign.push({ region: f.region || 'europe-west3', gcsKey: f.gcsKey });
-        }
-      }
-    }
+  const fetchTrashCards = async (): Promise<any[]> => {
+    const trash: any[] = [];
     try {
-      let inner: any = {};
-      if (typeof item.client_request_response === 'string') {
-        inner = JSON.parse(item.client_request_response);
-      } else if (item.client_request_response) {
-        inner = item.client_request_response;
-      }
-      if (Array.isArray(inner.card_resources)) {
-        for (const r of inner.card_resources) {
-          if (r.remote_gcsKey && !seenKeys.has(r.remote_gcsKey)) {
-            seenKeys.add(r.remote_gcsKey);
-            filesToSign.push({ region: r.remote_region || 'europe-west3', gcsKey: r.remote_gcsKey });
-          }
+      let trashPage = 1;
+      let moreTrash = true;
+      while (moreTrash && trashPage <= 50) {
+        const restoreRes = await nothingFetch(`${NOTHING_BASE_URL}/storage/restore/v1/list`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ pageNo: trashPage, pageSize: 100 }),
+        });
+        if (!restoreRes.ok) break;
+        const restoreJson = await restoreRes.json();
+        const trashItems: any[] = Array.isArray(restoreJson?.data)
+          ? restoreJson.data
+          : restoreJson?.data?.page_data || [];
+        for (const item of trashItems) {
+          trash.push({ ...item, _isTrash: true });
+        }
+        if (trashItems.length < 100 || Array.isArray(restoreJson?.data)) {
+          moreTrash = false;
+        } else {
+          trashPage++;
         }
       }
-    } catch {}
-  }
-
-  // 3. Request signed GCS URLs for all media files in one batch call
-  const signUrlMap = new Map<string, string>();
-  if (filesToSign.length > 0) {
-    try {
-      const fileRes = await nothingFetch(`${NOTHING_BASE_URL}/storage/card/v1/files`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ files: filesToSign }),
-      });
-
-      if (fileRes.ok) {
-        const fileData = await fileRes.json();
-        if (Array.isArray(fileData.data)) {
-          for (const item of fileData.data) {
-            if (item.gcsKey && item.signUrl) {
-              signUrlMap.set(item.gcsKey, item.signUrl);
-            }
-          }
-        }
-      }
-    } catch (fileErr) {
-      console.warn('Failed to resolve signed URLs for files:', fileErr);
+    } catch (restoreErr) {
+      console.warn('Failed to fetch trash cards from Nothing Cloud:', restoreErr);
     }
-  }
+    return trash;
+  };
 
-  // 4. Transform and map raw card entities
+  const lastTrashSync = await getDbMeta<number>('lastTrashSyncTime').catch(() => null);
+  const shouldSyncTrash =
+    Boolean(options?.forceTrashSync) ||
+    !lastTrashSync ||
+    Date.now() - lastTrashSync >= TRASH_SYNC_INTERVAL_MS;
+
+  const remainingActivePromise = fetchRemainingActivePages();
+  const trashCardsPromise = shouldSyncTrash ? fetchTrashCards() : Promise.resolve<any[] | null>(null);
+
   // Load existing cards from IndexedDB to preserve locally cached media and previews
   const existingDbCards = await db.cards.toArray().catch(() => []);
   const existingDbMap = new Map(existingDbCards.map(c => [c.cardId, c]));
 
-  const isAudioKey = (key?: string) =>
-    Boolean(
-      key &&
-        (/\.(aac|wav|m4a|mp3|ogg|flac|opus)$/i.test(key) || key.includes('/audioRequest/'))
-    );
-  const isImageKey = (key?: string) =>
-    Boolean(
-      key &&
-        (/\.(webp|jpg|jpeg|png|gif|heic)$/i.test(key) ||
-          (key.includes('/imageRequest/') && !isAudioKey(key)))
-    );
+  // 2. Sign ONLY Page 1's active media right away and render immediately
+  const page1Files = collectFilesToSign(firstItems);
+  const signUrlMap = await signFilesBatch(headers, page1Files);
 
-  const mappedCards: Card[] = rawCardItems.map((raw, idx) => {
-    let inner: any = {};
-    try {
-      if (typeof raw.client_request_response === 'string') {
-        inner = JSON.parse(raw.client_request_response);
-      } else if (raw.client_request_response) {
-        inner = raw.client_request_response;
-      }
-    } catch {
-      inner = {};
-    }
+  if (collectionsFetched) {
+    await saveDbCollections(mappedCollections, true);
+  }
+
+  const page1Mapped = mapRawItemsToCards(firstItems, user.uuid, signUrlMap, existingDbMap);
+  attachCollectionsToCards(page1Mapped, mappedCollections);
+  if (page1Mapped.length > 0) {
+    await saveDbCards(page1Mapped, false);
+    await options?.onProgress?.();
+    broadcastSyncUpdate('sync-progress');
+  }
+
+  // 3. Await remaining active pages + optional Trash sync concurrently, signing ONLY active media
+  const [remainingActive, fetchedTrash] = await Promise.all([
+    remainingActivePromise,
+    trashCardsPromise,
+  ]);
+
+  if (remainingActive.length > 0) {
+    const signedKeys = new Set(signUrlMap.keys());
+    const extraActiveFiles = collectFilesToSign(remainingActive, signedKeys);
+    await signFilesBatch(headers, extraActiveFiles, signUrlMap);
+  }
+
+  const activeMapped = mapRawItemsToCards(
+    [...firstItems, ...remainingActive],
+    user.uuid,
+    signUrlMap,
+    existingDbMap
+  );
+  const trashMapped =
+    fetchedTrash !== null
+      ? mapRawItemsToCards(fetchedTrash, user.uuid, signUrlMap, existingDbMap)
+      : existingDbCards.filter((c) => c.targetState === 1);
+
+  const mappedCards = [...activeMapped, ...trashMapped];
+  attachCollectionsToCards(mappedCards, mappedCollections);
+
+  // 5. Save complete reconciled workspace to IndexedDB
+  const { conflictCount: pullConflicts } = await saveDbCards(mappedCards, true);
+  if (collectionsFetched) {
+    await saveDbCollections(mappedCollections, true);
+  }
+  const syncCompletedAt = Date.now();
+  await setDbMeta('lastSyncTime', syncCompletedAt);
+  if (fetchedTrash !== null) {
+    await setDbMeta('lastTrashSyncTime', syncCompletedAt);
+  }
+  await setDbMeta('cardsCount', mappedCards.length);
+
+  // Opportunistically warm recent media cache in background (first 24 image/audio assets)
+  void prefetchRecentMediaBlobs(mappedCards.slice(0, 24));
+  broadcastSyncUpdate('sync-completed');
+
+  return {
+    success: true,
+    cardsCount: mappedCards.length,
+    collectionsCount: mappedCollections.length,
+    lastSyncTime: syncCompletedAt,
+    pushedCount: pushOutcome.pushedCount,
+    conflictCount: Math.max(pushOutcome.conflictCount, pullConflicts),
+  };
+}
+
+function isAudioKey(key?: string): boolean {
+  return Boolean(
+    key && (/\.(aac|wav|m4a|mp3|ogg|flac|opus)$/i.test(key) || key.includes('/audioRequest/'))
+  );
+}
+
+function isImageKey(key?: string): boolean {
+  return Boolean(
+    key &&
+      (/\.(webp|jpg|jpeg|png|gif|heic)$/i.test(key) ||
+        (key.includes('/imageRequest/') && !isAudioKey(key)))
+  );
+}
+
+function mapRawItemsToCards(
+  rawCardItems: any[],
+  userUuid: string,
+  signUrlMap: Map<string, string>,
+  existingDbMap: Map<string, Card>
+): Card[] {
+  return rawCardItems.map((raw, idx) => {
+    const inner = parseRawInner(raw);
 
     const cardInfo = inner.cards || {};
     const cardId =
@@ -216,12 +383,68 @@ async function runSyncNothingCloud(user: NothingUser): Promise<SyncResult> {
         isPotentialReminder: Boolean(ev.is_potential_reminder),
       }))
       .filter(ev => ev.title);
-    const rawTags: any[] = Array.isArray(inner.card_hashtag_cross_ref)
-      ? inner.card_hashtag_cross_ref
-      : [];
-    const tags: string[] = rawTags
-      .map(t => (typeof t === 'string' ? t.trim() : (t?.hashtag || t?.name || '').trim()))
-      .filter(Boolean);
+    const tagMap = new Map<string, string>();
+    const addTagValue = (val: unknown) => {
+      if (!val) return;
+      if (typeof val === 'string') {
+        for (const piece of val.split(/[\n,]/)) {
+          const clean = piece.trim().replace(/^#+/, '').trim();
+          if (clean && !tagMap.has(clean.toLowerCase())) {
+            tagMap.set(clean.toLowerCase(), clean);
+          }
+        }
+        return;
+      }
+      if (typeof val === 'object') {
+        const obj = val as Record<string, unknown>;
+        const candidate =
+          obj.hashtag_name ??
+          obj.hashtagName ??
+          obj.hashtag ??
+          obj.tag_name ??
+          obj.tagName ??
+          obj.tag ??
+          obj.name ??
+          obj.label ??
+          obj.title;
+        if (typeof candidate === 'string') {
+          addTagValue(candidate);
+        }
+      }
+    };
+
+    const collectTagSource = (source: unknown) => {
+      if (Array.isArray(source)) {
+        source.forEach(addTagValue);
+      } else if (typeof source === 'string') {
+        addTagValue(source);
+      }
+    };
+
+    collectTagSource(inner.card_hashtag_cross_ref);
+    collectTagSource(inner.hashtags);
+    collectTagSource(inner.tags);
+    collectTagSource(cardInfo.hashtags);
+    collectTagSource(cardInfo.tags);
+    collectTagSource(raw.hashtags);
+    collectTagSource(raw.tags);
+
+    for (const a of analysis) {
+      let meta: any = {};
+      try {
+        meta = typeof a.metadata === 'string' ? JSON.parse(a.metadata) : a.metadata || {};
+      } catch {
+        meta = {};
+      }
+      if (a.raw_type === 'HASHTAG' || a.raw_type === 'TAGS' || a.raw_type === 'CARD_HASHTAGS') {
+        collectTagSource(meta?.hashtags ?? meta?.tags ?? meta?.name ?? a.metadata);
+      } else {
+        collectTagSource(meta?.hashtags);
+        collectTagSource(meta?.tags);
+      }
+    }
+
+    const tags: string[] = Array.from(tagMap.values());
 
     // Primary image resource
     let imageUrl: string | undefined;
@@ -471,7 +694,7 @@ async function runSyncNothingCloud(user: NothingUser): Promise<SyncResult> {
 
     return {
       cardId,
-      userId: user.uuid,
+      userId: userUuid,
       collectionId,
       collectionIds,
       type: cardType,
@@ -530,74 +753,6 @@ async function runSyncNothingCloud(user: NothingUser): Promise<SyncResult> {
       files: Array.isArray(raw.files) ? raw.files : [],
     };
   });
-
-  // 5. Fetch collections
-  let mappedCollections: Collection[] = [];
-  let collectionsFetched = false;
-  try {
-    const collRes = await nothingFetch(`${NOTHING_BASE_URL}/storage/collection/v1/list`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({}),
-    });
-
-    if (collRes.ok) {
-      const collData = await collRes.json();
-      const rawColl = Array.isArray(collData.data) ? collData.data : [];
-      mappedCollections = rawColl.map((rc: any) => ({
-        collectionId: rc.collectionId || rc.collection_id,
-        userId: user.uuid,
-        name: rc.name || rc.collectionName || 'Collection',
-        color: rc.color || '#FFFFFF',
-        updateTime: rc.updateTime || Date.now(),
-      }));
-      collectionsFetched = true;
-    }
-  } catch (collErr) {
-    console.warn('Failed to fetch collections:', collErr);
-  }
-
-  // Attach collectionName & collectionNames to cards
-  if (mappedCollections.length > 0) {
-    const collMap = new Map(mappedCollections.map(c => [c.collectionId, c.name]));
-    for (const card of mappedCards) {
-      if (card.collectionIds && card.collectionIds.length > 0) {
-        card.collectionNames = card.collectionIds
-          .map(id => collMap.get(id))
-          .filter((n): n is string => Boolean(n));
-        card.collectionName = card.collectionNames.join(', ');
-      } else if (card.collectionId && collMap.has(card.collectionId)) {
-        const colName = collMap.get(card.collectionId);
-        if (colName) {
-          card.collectionName = colName;
-          card.collectionNames = [colName];
-          card.collectionIds = [card.collectionId];
-        }
-      }
-    }
-  }
-
-  // 6. Save directly to IndexedDB with conflict-safe reconciliation
-  const { conflictCount: pullConflicts } = await saveDbCards(mappedCards, true);
-  if (collectionsFetched) {
-    await saveDbCollections(mappedCollections, true);
-  }
-  const syncCompletedAt = Date.now();
-  await setDbMeta('lastSyncTime', syncCompletedAt);
-  await setDbMeta('cardsCount', mappedCards.length);
-
-  // Opportunistically warm recent media cache in background (first 24 image/audio assets)
-  void prefetchRecentMediaBlobs(mappedCards.slice(0, 24));
-  broadcastSyncUpdate('sync-completed');
-
-  return {
-    success: true,
-    cardsCount: mappedCards.length,
-    collectionsCount: mappedCollections.length,
-    lastSyncTime: syncCompletedAt,
-    pushedCount: pushOutcome.pushedCount,
-    conflictCount: Math.max(pushOutcome.conflictCount, pullConflicts),
-  };
 }
 
 /**
@@ -702,43 +857,64 @@ async function cacheAndAnalyzeSingleAudioCard(card: Card): Promise<{ cached: boo
   return { cached: downloadedNow, analyzed: false };
 }
 
+async function prefetchSingleCardMedia(card: Card): Promise<boolean> {
+  if (card.targetState !== 0) return false;
+  let analyzed = false;
+
+  if (card.imageUrl && /^https?:\/\//i.test(card.imageUrl)) {
+    const key = `${card.cardId}:image`;
+    try {
+      const existing = await getCachedMediaBlob(key);
+      if (!existing) {
+        const res = await nothingFetch(card.imageUrl);
+        if (res.ok) {
+          const blob = await res.blob();
+          if (blob.size > 0 && blob.size < 8 * 1024 * 1024) {
+            await cacheMediaBlob({
+              key,
+              cardId: card.cardId,
+              kind: 'image',
+              blob,
+              mimeType: blob.type || 'image/webp',
+              remoteUrl: card.imageUrl,
+              updatedAt: Date.now(),
+            });
+          }
+        }
+      }
+    } catch {
+      // best-effort offline cache
+    }
+  }
+
+  if (card.audio && !card.audio.peaks?.length) {
+    const res = await cacheAndAnalyzeSingleAudioCard(card);
+    if (res.analyzed) analyzed = true;
+  }
+
+  return analyzed;
+}
+
 async function prefetchRecentMediaBlobs(cards: Card[]): Promise<void> {
   if (typeof navigator !== 'undefined' && !navigator.onLine) return;
 
-  let anyWaveformAnalyzed = false;
-  for (const card of cards) {
-    if (card.targetState !== 0) continue;
-    if (card.imageUrl && /^https?:\/\//i.test(card.imageUrl)) {
-      const key = `${card.cardId}:image`;
-      try {
-        const existing = await getCachedMediaBlob(key);
-        if (!existing) {
-          const res = await nothingFetch(card.imageUrl);
-          if (res.ok) {
-            const blob = await res.blob();
-            if (blob.size > 0 && blob.size < 8 * 1024 * 1024) {
-              await cacheMediaBlob({
-                key,
-                cardId: card.cardId,
-                kind: 'image',
-                blob,
-                mimeType: blob.type || 'image/webp',
-                remoteUrl: card.imageUrl,
-                updatedAt: Date.now(),
-              });
-            }
-          }
-        }
-      } catch {
-        // best-effort offline cache
-      }
-    }
+  const eligible = cards.filter((c) => c.targetState === 0);
+  if (eligible.length === 0) return;
 
-    if (card.audio && !card.audio.peaks?.length) {
-      const res = await cacheAndAnalyzeSingleAudioCard(card);
-      if (res.analyzed) anyWaveformAnalyzed = true;
-    }
-  }
+  let anyWaveformAnalyzed = false;
+  let nextIdx = 0;
+  const workerCount = Math.min(4, eligible.length);
+
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (nextIdx < eligible.length) {
+        const current = eligible[nextIdx++];
+        if (!current) break;
+        const didAnalyze = await prefetchSingleCardMedia(current);
+        if (didAnalyze) anyWaveformAnalyzed = true;
+      }
+    })
+  );
 
   if (anyWaveformAnalyzed) {
     broadcastSyncUpdate('waveforms-analyzed');
