@@ -30,7 +30,7 @@ function formatAiTimestamp(date: Date = new Date()): string {
   return `${yyyy}-${mm}-${dd} ${hh}:${min}:${ss}`;
 }
 
-export interface AiAnalysisResult {
+interface AiAnalysisResult {
   title?: string;
   summary?: string;
   bulletPoints?: string[];
@@ -914,22 +914,6 @@ export async function updateCloudCards(
     console.error('Error updating cards:', err);
     return { success: false, error: err?.message || 'Network error' };
   }
-}
-
-/**
- * Updates a Card (title, checklist item toggle, move to collection) in Nothing Cloud and local DB
- */
-export async function updateCloudCard(
-  token: string,
-  card: Card,
-  options?: { forceOverwrite?: boolean; baseUpdateTimes?: Map<string, number> }
-): Promise<{
-  success: boolean;
-  error?: string;
-  conflictedCards?: Card[];
-  updatedCards?: Card[];
-}> {
-  return updateCloudCards(token, [card], options);
 }
 
 /**

@@ -78,7 +78,7 @@ async function fetchNothingSmartCollectionName(
         return data.data.name.trim();
       }
     }
-  } catch (err) {
+  } catch {
     // Graceful fallback to heuristic
   }
   return null;

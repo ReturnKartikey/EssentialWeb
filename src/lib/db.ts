@@ -27,7 +27,7 @@ export interface SyncQueueItem {
   status: 'pending' | 'processing' | 'failed';
 }
 
-export interface MediaCacheItem {
+interface MediaCacheItem {
   key: string; // e.g., `${cardId}:image` or `${cardId}:audio`
   cardId: string;
   kind: 'image' | 'audio';
@@ -40,17 +40,17 @@ export interface MediaCacheItem {
   updatedAt: number;
 }
 
-export interface AppMetadata {
+interface AppMetadata {
   key: string;
   value: any;
 }
 
-export interface DismissedSuggestion {
+interface DismissedSuggestion {
   id: string;
   dismissedAt: number;
 }
 
-export class EssentialSpaceDB extends Dexie {
+class EssentialSpaceDB extends Dexie {
   cards!: Table<Card, string>;
   collections!: Table<Collection, string>;
   auth!: Table<NothingUser, string>;
@@ -199,11 +199,6 @@ export async function updateDbCard(cardId: string, changes: Partial<Card>): Prom
   await db.cards.update(cardId, changes);
 }
 
-export async function deleteDbCard(cardId: string): Promise<void> {
-  if (!isBrowser()) return;
-  await db.cards.delete(cardId);
-}
-
 export async function getDbCollections(): Promise<Collection[]> {
   if (!isBrowser()) return [];
   const list = await db.collections.toArray();
@@ -333,17 +328,6 @@ export async function saveDbAuth(user: NothingUser): Promise<void> {
   await db.auth.put(sanitized);
 }
 
-export async function getDbAuth(): Promise<NothingUser | null> {
-  if (!isBrowser()) return null;
-  const users = await db.auth.toArray();
-  return users[0] || null;
-}
-
-export async function clearDbAuth(): Promise<void> {
-  if (!isBrowser()) return;
-  await db.auth.clear();
-}
-
 export async function setDbMeta(key: string, value: any): Promise<void> {
   if (!isBrowser()) return;
   await db.meta.put({ key, value });
@@ -366,22 +350,11 @@ export async function dismissDbSuggestion(id: string): Promise<void> {
   await db.dismissedSuggestions.put({ id, dismissedAt: Date.now() });
 }
 
-export async function restoreDbSuggestion(id: string): Promise<void> {
-  if (!isBrowser()) return;
-  await db.dismissedSuggestions.delete(id);
-}
-
 // --- Sync Queue Operations ---
 
 export async function getPendingSyncQueue(): Promise<SyncQueueItem[]> {
   if (!isBrowser()) return [];
   return db.syncQueue.orderBy('timestamp').toArray();
-}
-
-export async function getQueuedCardIds(): Promise<Set<string>> {
-  if (!isBrowser()) return new Set();
-  const items = await db.syncQueue.toArray();
-  return new Set(items.map((q) => q.entityId).filter(Boolean));
 }
 
 export async function removeSyncQueueItem(id: string): Promise<void> {

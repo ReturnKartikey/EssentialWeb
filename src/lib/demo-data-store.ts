@@ -14,7 +14,7 @@ import {
   DEMO_USER_ID,
 } from '@/lib/demo-data';
 
-export function buildDemoUser(): NothingUser {
+function buildDemoUser(): NothingUser {
   return {
     uuid: DEMO_USER_ID,
     email: 'kartik@nothing.tech',

@@ -693,69 +693,6 @@ export async function resendNothingEmailOtp(
   };
 }
 
-export async function startNothingOAuthLogin(
-  provider: 'google' | 'apple' = 'google'
-): Promise<{ sessionId: string; authorizationUrl: string }> {
-  const session = await initAuthflowSession(`${provider}@nothing.tech`);
-
-  const { status, data } = await postAuthflowInput(session, {
-    identification: 'oauth',
-    alias: provider,
-  });
-
-  const authUrl = data?.action?.data?.authorization_url;
-  if (status !== 200 || !authUrl) {
-    authSessions.delete(session.id);
-    throw new Error(data?.message || `Failed to initialize ${provider} sign-in`);
-  }
-
-  return {
-    sessionId: session.id,
-    authorizationUrl: authUrl,
-  };
-}
-
-export async function pollNothingOAuthLogin(
-  sessionId: string
-): Promise<
-  | { status: 'PENDING' }
-  | { status: 'SUCCESS'; user: NothingUser }
-  | { status: 'OTP_REQUIRED'; sessionId: string; maskedEmail: string; cooldownAt?: number }
-> {
-  const session = authSessions.get(sessionId);
-  if (!session) {
-    throw new Error('OAuth session expired.');
-  }
-
-  const { status, data } = await postAuthflowInput(session, {});
-
-  if (status === 200 && data?.action) {
-    const action = data.action;
-
-    if (action.type === 'oauth_authorization') {
-      return { status: 'PENDING' };
-    }
-
-    if (action.type === 'finished') {
-      const code = await resolveAuthorizationCode(session, action.data);
-      const user = await exchangeCodeForUser(session, code);
-      return { status: 'SUCCESS', user };
-    }
-
-    if (isOtpAction(action)) {
-      const actionData = action.data || {};
-      return {
-        status: 'OTP_REQUIRED',
-        sessionId: session.id,
-        maskedEmail: actionData.masked_destination || actionData.email || 'your email',
-        cooldownAt: actionData.cooldown_at ? Number(actionData.cooldown_at) : undefined,
-      };
-    }
-  }
-
-  return { status: 'PENDING' };
-}
-
 function normalizeRefreshTokenCandidates(raw: string): string[] {
   const trimmed = raw.trim();
   const candidates = [trimmed];

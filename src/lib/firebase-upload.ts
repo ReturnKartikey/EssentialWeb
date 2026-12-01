@@ -16,7 +16,7 @@ let cachedIdToken: { token: string; expiresAt: number } | null = null;
 /**
  * Retrieves Firebase Auth idToken for the user session
  */
-export async function getFirebaseIdToken(nothingToken: string): Promise<string> {
+async function getFirebaseIdToken(nothingToken: string): Promise<string> {
   const now = Date.now();
   if (cachedIdToken && cachedIdToken.expiresAt > now + 60_000) {
     return cachedIdToken.token;
@@ -117,7 +117,7 @@ export async function uploadMediaToGcs(params: {
     throw new Error(`GCS upload failed (HTTP ${uploadRes.status}): ${errorText}`);
   }
 
-  const uploadJson = await uploadRes.json();
+  await uploadRes.json().catch(() => null);
   const downloadUrl = `https://firebasestorage.googleapis.com/v0/b/${FIREBASE_BUCKET}/o/${encodeURIComponent(
     gcsKey
   )}?alt=media`;
