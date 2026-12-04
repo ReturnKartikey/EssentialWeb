@@ -21,10 +21,38 @@ function getDisplayableSrc(card: Card): string | null {
   return null;
 }
 
+function getStableMediaKey(url?: string | null): string {
+  if (!url) return '';
+  if (url.startsWith('data:image/')) {
+    return `data:${url.length}:${url.slice(0, 48)}:${url.slice(-24)}`;
+  }
+  try {
+    const parsed = new URL(url);
+    const volatileParams = [
+      'X-Goog-Algorithm',
+      'X-Goog-Credential',
+      'X-Goog-Date',
+      'X-Goog-Expires',
+      'X-Goog-SignedHeaders',
+      'X-Goog-Signature',
+      'GoogleAccessId',
+      'Expires',
+      'Signature',
+      'token',
+    ];
+    for (const p of volatileParams) {
+      parsed.searchParams.delete(p);
+    }
+    return parsed.toString();
+  } catch {
+    return url;
+  }
+}
+
 export function MediaPreview({ card, alt, className = '', compact = false }: MediaPreviewProps) {
   const initialSrc = getDisplayableSrc(card);
   const isInlineDataUrl = Boolean(initialSrc?.startsWith('data:image/'));
-  const sourceKey = `${card.cardId}:${card.cachedImageUrl || ''}:${card.imageUrl || ''}:${card.link?.preview || ''}`;
+  const sourceKey = `${card.cardId}:${getStableMediaKey(card.cachedImageUrl)}:${getStableMediaKey(card.imageUrl)}:${getStableMediaKey(card.link?.preview)}`;
   const [prevSourceKey, setPrevSourceKey] = useState(sourceKey);
   const [src, setSrc] = useState<string | null>(initialSrc);
   const [objectUrl, setObjectUrl] = useState<string | null>(null);
@@ -83,7 +111,7 @@ export function MediaPreview({ card, alt, className = '', compact = false }: Med
         blobUrlRef.current = null;
       }
     };
-  }, [card.cardId, initialSrc, isInlineDataUrl]);
+  }, [card.cardId, sourceKey, isInlineDataUrl]);
 
   const handleImageError = async () => {
     const errorCardId = card.cardId;

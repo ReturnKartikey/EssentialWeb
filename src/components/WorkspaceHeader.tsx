@@ -34,8 +34,7 @@ export function WorkspaceHeader({
   const showConditionalSyncPill = Boolean(
     user &&
       !user.isDemo &&
-      (syncState === 'syncing' ||
-        syncState === 'error' ||
+      (syncState === 'error' ||
         !isOnline ||
         pendingCount > 0 ||
         conflictCards.length > 0)
@@ -50,19 +49,14 @@ export function WorkspaceHeader({
     return null;
   }
 
-  const isCompactSyncing =
-    syncState === 'syncing' && isOnline && pendingCount === 0 && conflictCards.length === 0;
-
   const statusLabel =
     !isOnline || syncState === 'offline'
       ? `Offline${pendingCount > 0 ? ` · ${pendingCount} queued` : ''}`
-      : isCompactSyncing
-        ? 'Syncing with Nothing Cloud'
-        : conflictCards.length > 0
-          ? `${conflictCards.length} conflict`
-          : pendingCount > 0
-            ? `${pendingCount} pending`
-            : 'Sync retry';
+      : conflictCards.length > 0
+        ? `${conflictCards.length} conflict`
+        : pendingCount > 0
+          ? `${pendingCount} pending`
+          : 'Sync retry';
 
   return (
     <header className="mx-auto w-full max-w-[1120px] px-6 pt-5 lg:px-margin">
@@ -72,36 +66,23 @@ export function WorkspaceHeader({
             showConditionalSyncPill ? 'justify-between' : 'justify-end'
           }`}
         >
-          {/* Left: Compact spinning icon while syncing, expanded pill for offline/pending/conflicts */}
+          {/* Left: Actionable pill only for offline, pending queue, conflicts, or errors */}
           {showConditionalSyncPill && (
             <button
               type="button"
               onClick={() => void syncNow({ forceTrashSync: true })}
               disabled={syncState === 'syncing'}
               aria-label={statusLabel}
-              className={`essential-focus inline-flex h-9 items-center justify-center rounded-full bg-surface-card font-meta-mono text-meta-mono text-text-secondary tabular-nums transition-colors duration-150 hover:bg-surface-subtle hover:text-text-primary active:scale-[0.98] disabled:opacity-60 ${
-                isCompactSyncing ? 'w-9' : 'gap-2 px-3.5'
-              }`}
+              className="essential-focus inline-flex h-9 items-center justify-center gap-2 rounded-full bg-surface-card px-3.5 font-meta-mono text-meta-mono text-text-secondary tabular-nums transition-colors duration-150 hover:bg-surface-subtle hover:text-text-primary active:scale-[0.98] disabled:opacity-60"
             >
-              {!isCompactSyncing && (
-                <>
-                  <span
-                    className={`h-2 w-2 rounded-full ${
-                      conflictCards.length > 0 || sessionExpired || syncState === 'error'
-                        ? 'bg-accent-red'
-                        : 'bg-text-secondary'
-                    }`}
-                  />
-                  <span>{statusLabel}</span>
-                </>
-              )}
               <span
-                className={`material-symbols-outlined text-[16px] ${
-                  syncState === 'syncing' ? 'animate-spin' : ''
+                className={`h-2 w-2 rounded-full ${
+                  conflictCards.length > 0 || sessionExpired || syncState === 'error'
+                    ? 'bg-accent-red'
+                    : 'bg-text-secondary'
                 }`}
-              >
-                sync
-              </span>
+              />
+              <span>{statusLabel}</span>
             </button>
           )}
 

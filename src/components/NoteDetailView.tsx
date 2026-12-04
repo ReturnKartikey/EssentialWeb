@@ -84,6 +84,7 @@ export function NoteDetailView({
 
   const audioRef = useRef<HTMLAudioElement>(null);
   const waveformScrubRef = useRef<HTMLDivElement>(null);
+  const cardRef = useRef(card);
   const [audioSrc, setAudioSrc] = useState<string | null>(null);
   const [audioPlaying, setAudioPlaying] = useState(false);
   const [audioCurrentTime, setAudioCurrentTime] = useState(0);
@@ -91,6 +92,10 @@ export function NoteDetailView({
   const [audioPeaks, setAudioPeaks] = useState<number[] | undefined>(undefined);
   const [audioLoadError, setAudioLoadError] = useState(false);
   const [scrubbingWave, setScrubbingWave] = useState(false);
+
+  useEffect(() => {
+    cardRef.current = card;
+  }, [card]);
 
   const cardSyncStamp = card ? `${card.cardId}:${card.updateTime}` : '';
   const [prevCardSyncStamp, setPrevCardSyncStamp] = useState<string>(cardSyncStamp);
@@ -122,15 +127,19 @@ export function NoteDetailView({
     }
   }
 
+  const activeAudioCardId = card?.audio ? card.cardId : null;
+  const activeAudioUri = card?.audio?.audioUri || '';
+
   useEffect(() => {
-    const targetCard = card;
-    if (!targetCard?.audio) return;
+    const targetCard = cardRef.current;
+    if (!activeAudioCardId || !targetCard?.audio) return;
 
     let cancelled = false;
     let objectUrl: string | null = null;
 
     async function loadAudio() {
-      const activeCard = targetCard!;
+      const activeCard = cardRef.current;
+      if (!activeCard?.audio) return;
       const cached = await getCachedMediaBlob(`${activeCard.cardId}:audio`);
       if (cached?.blob && !cancelled) {
         objectUrl = URL.createObjectURL(cached.blob);
@@ -181,7 +190,7 @@ export function NoteDetailView({
       cancelled = true;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [card]);
+  }, [activeAudioCardId, activeAudioUri]);
 
   useEffect(() => {
     if (!lightboxOpen) return;
@@ -398,14 +407,6 @@ export function NoteDetailView({
     }
   };
 
-  const handleDownloadImage = () => {
-    if (!resolvedImageSrc) return;
-    const a = document.createElement('a');
-    a.href = resolvedImageSrc;
-    a.download = `${(card.title || 'capture').replace(/[^a-z0-9_-]+/gi, '_')}.webp`;
-    a.click();
-  };
-
   const handleReanalyze = async (customPrompt?: string) => {
     if (reanalyzing) return;
     setReanalyzing(true);
@@ -415,8 +416,9 @@ export function NoteDetailView({
     if (res.success) {
       setSaveFeedback('AI analysis updated.');
       window.setTimeout(() => setSaveFeedback(null), 2600);
-    } else {
-      setSaveFeedback(res.error || 'Could not re-analyze capture.');
+    } else if (res.error) {
+      setSaveFeedback(res.error);
+      window.setTimeout(() => setSaveFeedback(null), 3000);
     }
   };
 
@@ -433,17 +435,33 @@ export function NoteDetailView({
     if (sharingImage) return;
     setShareMenuOpen(false);
     setSharingImage(true);
+    let cachedUrl: string | null = null;
     try {
-      await exportCardAsPng(card, resolvedImageSrc);
-      setSaveFeedback('Card image exported.');
+      const cached = await getCachedMediaBlob(`${card.cardId}:image`);
+      if (cached?.blob) {
+        cachedUrl = URL.createObjectURL(cached.blob);
+      }
+      await exportCardAsPng(card, cachedUrl || resolvedImageSrc);
+      setSaveFeedback('Image downloaded.');
       window.setTimeout(() => setSaveFeedback(null), 2200);
     } finally {
+      if (cachedUrl) URL.revokeObjectURL(cachedUrl);
       setSharingImage(false);
     }
   };
 
-  const handleSharePdf = () => {
+  const handleSharePdf = async () => {
     setShareMenuOpen(false);
+    const cached = await getCachedMediaBlob(`${card.cardId}:image`);
+    if (cached?.blob) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const dataUrl = typeof reader.result === 'string' ? reader.result : undefined;
+        exportCardAsPdf(card, dataUrl || resolvedImageSrc);
+      };
+      reader.readAsDataURL(cached.blob);
+      return;
+    }
     exportCardAsPdf(card, resolvedImageSrc);
   };
 
@@ -513,7 +531,7 @@ export function NoteDetailView({
               disabled={sharingImage}
               aria-haspopup="menu"
               aria-expanded={shareMenuOpen}
-              aria-label="Share capture"
+              aria-label="Download capture"
               onMouseDown={(e) => {
                 e.preventDefault();
                 setShareMenuOpen((prev) => !prev);
@@ -535,15 +553,15 @@ export function NoteDetailView({
               }`}
             >
               <span className="material-symbols-outlined text-[16px]">
-                {sharingImage ? 'hourglass_top' : 'share'}
+                {sharingImage ? 'hourglass_top' : 'download'}
               </span>
-              <span>{sharingImage ? 'Rendering...' : 'Share'}</span>
+              <span>{sharingImage ? 'Rendering...' : 'Download'}</span>
             </button>
 
             {shareMenuOpen && (
               <div
                 role="menu"
-                aria-label="Share formats"
+                aria-label="Download formats"
                 className="animate-essential-in absolute right-0 top-full z-40 mt-2 w-44 origin-top-right overflow-hidden rounded-[22px] bg-surface-card p-1.5 shadow-[0_12px_32px_rgba(0,0,0,0.55)] ring-1 ring-surface-subtle"
               >
                 <button
@@ -568,7 +586,7 @@ export function NoteDetailView({
                   }}
                   type="button"
                   role="menuitem"
-                  onClick={handleSharePdf}
+                  onClick={() => void handleSharePdf()}
                   onKeyDown={(e) => handleShareMenuKeyDown(e, 1)}
                   className="essential-focus flex w-full items-center gap-2.5 rounded-[16px] px-3.5 py-2.5 text-left font-label-btn text-xs text-text-primary transition-colors hover:bg-surface-subtle"
                 >
@@ -596,18 +614,6 @@ export function NoteDetailView({
               </div>
             )}
           </div>
-
-          {resolvedImageSrc && (
-            <button
-              type="button"
-              onClick={handleDownloadImage}
-              aria-label="Download capture image"
-              className="essential-focus flex h-9 items-center gap-1.5 rounded-full bg-surface-card px-4 font-label-btn text-xs text-text-primary transition-colors hover:bg-surface-subtle"
-            >
-              <span className="material-symbols-outlined text-[16px]">download</span>
-              <span className="hidden sm:inline">Download</span>
-            </button>
-          )}
 
           {card.targetState === 1 ? (
             <>
@@ -1221,23 +1227,6 @@ export function NoteDetailView({
                       <p className="mt-1 font-body-sm text-body-sm text-text-secondary">
                         {insight.content}
                       </p>
-                    )}
-                    {insight.nextActions && insight.nextActions.length > 0 && (
-                      <div className="mt-3 flex flex-wrap gap-2">
-                        {insight.nextActions.map((act, aIdx) => (
-                          <button
-                            key={aIdx}
-                            type="button"
-                            disabled={reanalyzing}
-                            onClick={() => void handleReanalyze(act.prompt)}
-                            title={act.prompt}
-                            className="essential-focus inline-flex items-center gap-1.5 rounded-full bg-canvas/80 px-3.5 py-1.5 font-label-btn text-xs text-text-primary transition-colors hover:bg-text-primary hover:text-on-primary disabled:opacity-45"
-                          >
-                            <span className="material-symbols-outlined text-[14px]">bolt</span>
-                            <span>{act.title}</span>
-                          </button>
-                        ))}
-                      </div>
                     )}
                   </div>
                 ))}
