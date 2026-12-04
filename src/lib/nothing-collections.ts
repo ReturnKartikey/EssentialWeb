@@ -65,10 +65,21 @@ export async function createCloudCollection(
       return { success: false, error: errorMsg };
     }
 
-    // Persist to local IndexedDB
-    await saveDbCollection(newCollection);
+    const createdEntry = Array.isArray(data?.data) ? data.data[0] : data?.data;
+    const serverCollectionId =
+      typeof createdEntry === 'string' && createdEntry.trim()
+        ? createdEntry.trim()
+        : createdEntry?.collectionId || createdEntry?.collection_id || collectionId;
 
-    return { success: true, collection: newCollection };
+    const finalCollection: Collection = {
+      ...newCollection,
+      collectionId: serverCollectionId,
+    };
+
+    // Persist to local IndexedDB
+    await saveDbCollection(finalCollection);
+
+    return { success: true, collection: finalCollection };
   } catch (err: any) {
     console.error('Error creating collection:', err);
     return { success: false, error: err?.message || 'Network error' };
@@ -142,12 +153,19 @@ export async function deleteCloudCollection(
   collectionId: string
 ): Promise<{ success: boolean; error?: string }> {
   try {
+    const now = Date.now();
     // Prepare encrypted payload
     const { aesKeyB64, cipherKey } = generateWriteCipherSession();
     const payload = encryptPayload(DEVICE_MODEL, aesKeyB64);
 
     const body = {
       collectionIds: [collectionId],
+      collections: [
+        {
+          collectionId,
+          clientUpdateTime: now,
+        },
+      ],
       payload,
       cipherKey,
     };
@@ -160,8 +178,11 @@ export async function deleteCloudCollection(
     });
 
     const data = await res.json().catch(() => null);
+    const itemFailed =
+      Array.isArray(data?.data) &&
+      data.data.some((item: any) => item?.code && item.code !== '00000');
 
-    if (!res.ok || data?.code !== '00000') {
+    if (!res.ok || data?.code !== '00000' || itemFailed) {
       const errorMsg = data?.msg || `Failed to delete collection (HTTP ${res.status})`;
       return { success: false, error: errorMsg };
     }

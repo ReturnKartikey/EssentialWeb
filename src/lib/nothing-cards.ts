@@ -1099,98 +1099,25 @@ export async function bulkAssignCollectionCloudCards(
   collectionIdsOrId?: string[] | string | null
 ): Promise<{ success: boolean; error?: string }> {
   if (cards.length === 0) return { success: true };
-  try {
-    const now = Date.now();
-    const { aesKeyB64, cipherKey } = generateWriteCipherSession();
-    const payload = encryptPayload(DEVICE_MODEL, aesKeyB64);
-    const itemPayload = encryptPayload('0', aesKeyB64);
 
-    const targetCollectionIds = Array.isArray(collectionIdsOrId)
-      ? collectionIdsOrId.filter((id): id is string => typeof id === 'string' && Boolean(id.trim()))
-      : (collectionIdsOrId ? [collectionIdsOrId] : []);
+  const targetCollectionIds = Array.isArray(collectionIdsOrId)
+    ? Array.from(
+        new Set(
+          collectionIdsOrId.filter(
+            (id): id is string => typeof id === 'string' && Boolean(id.trim())
+          )
+        )
+      )
+    : collectionIdsOrId
+      ? [collectionIdsOrId]
+      : [];
 
-    const body = {
-      payload,
-      cipherKey,
-      cards: cards.map(c => {
-        let cr: any = null;
-        if (c.rawClientRequestResponse) {
-          try {
-            cr = JSON.parse(c.rawClientRequestResponse);
-          } catch {
-            cr = null;
-          }
-        }
+  const updatedTargets: Card[] = cards.map((c) => ({
+    ...c,
+    collectionId: targetCollectionIds[0],
+    collectionIds: targetCollectionIds,
+  }));
 
-        if (cr && typeof cr === 'object') {
-          if (!cr.cards) cr.cards = {};
-          cr.cards.card_id = c.cardId;
-          cr.cards.update_time = now;
-          cr.cards.collection_id = targetCollectionIds[0] || null;
-          cr.card_collection_cross_ref = targetCollectionIds.map(id => ({
-            collection_id: id,
-            create_time: now,
-          }));
-        } else {
-          cr = {
-            cards: {
-              card_id: c.cardId,
-              title: c.title,
-              summary: c.summary || c.content || '',
-              type: c.type,
-              create_time: c.createTime || now,
-              update_time: now,
-              target_state: c.targetState || 0,
-              collection_id: targetCollectionIds[0] || null,
-            },
-            card_resources: [],
-            card_analysis: [],
-            card_events: (c.events || []).map(ev => ({
-              type: 2,
-              title: ev.title,
-              content: ev.content || '',
-              check: ev.check === 1,
-              is_potential_reminder: ev.isPotentialReminder ? 1 : 0,
-              time: ev.time || now,
-              update_time: now,
-              special_key: ev.eventId,
-              start_time: -1,
-              end_time: -1,
-            })),
-            card_collection_cross_ref: targetCollectionIds.map(id => ({
-              collection_id: id,
-              create_time: now,
-            })),
-          };
-        }
-
-        return {
-          cardId: c.cardId,
-          collectionIds: targetCollectionIds,
-          client_request_response: JSON.stringify(cr),
-          files: Array.isArray(c.files) ? c.files : [],
-          clientUpdateTime: now,
-          payload: itemPayload,
-          cipherKey,
-        };
-      }),
-    };
-
-    const targetUrl = `${NOTHING_BASE_URL}/storage/card/v1/update`;
-    const res = await nothingFetch(targetUrl, {
-      method: 'POST',
-      headers: generateNothingAuthHeaders(token),
-      body: JSON.stringify(body),
-    });
-
-    const data = await res.json().catch(() => null);
-    if (!res.ok || data?.code !== '00000') {
-      const errorMsg = data?.msg || `Failed to update card collections (HTTP ${res.status})`;
-      return { success: false, error: errorMsg };
-    }
-    return { success: true };
-  } catch (err: any) {
-    console.error('Error updating card collections:', err);
-    return { success: false, error: err?.message || 'Network error' };
-  }
+  const res = await updateCloudCards(token, updatedTargets, { forceOverwrite: true });
+  return { success: res.success, error: res.error };
 }
