@@ -320,7 +320,7 @@ export function SearchOverlay({ open, onClose, onOpenNote }: SearchOverlayProps)
               </div>
             ) : (
               <div className="grid grid-cols-1 gap-space-md sm:grid-cols-2">
-                {results.map(({ card, matchedIn }, idx) => (
+                {results.map(({ card }, idx) => (
                   <button
                     key={card.cardId}
                     type="button"
@@ -332,12 +332,9 @@ export function SearchOverlay({ open, onClose, onOpenNote }: SearchOverlayProps)
                     }`}
                   >
                     <div>
-                      <div className="mb-2 flex items-center justify-between gap-2 font-meta-mono text-meta-mono text-text-tertiary">
+                      <div className="mb-2 flex items-center gap-2 font-meta-mono text-meta-mono text-text-tertiary">
                         <span>
                           {getCardSourceBadge(card)} · {formatShortDate(card.createTime)}
-                        </span>
-                        <span className="rounded-full bg-surface-subtle px-2.5 py-0.5 text-badge-mono text-text-primary">
-                          {matchedIn}
                         </span>
                       </div>
                       <h3 className="font-body-lg text-body-lg font-medium text-text-primary">
