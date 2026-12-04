@@ -30,6 +30,7 @@ import {
   getDbDismissedSuggestions,
   getDbMeta,
   getPendingSyncQueue,
+  markCollectionDeletedTombstone,
   removeCachedMediaForCard,
   removeSyncQueueItem,
   saveDbAuth,
@@ -522,7 +523,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
         !userRef.current.isDemo &&
         !sessionExpired
       ) {
-        if (Date.now() - (lastSyncTimeRef.current || 0) > 2_000) {
+        if (Date.now() - (lastSyncTimeRef.current || 0) > 20_000) {
           void syncNow();
         }
       }
@@ -1013,22 +1014,58 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       const active = userRef.current;
       if (!active || cardIds.length === 0) return;
 
-      const idSet = new Set(cardIds);
-      const targets = cards.filter((c) => idSet.has(c.cardId));
-      const colMap = new Map(collections.map((c) => [c.collectionId, c.name]));
-      const names = collectionIds
+      const normalizedColIds = Array.from(
+        new Set(collectionIds.map((id) => id.trim()).filter(Boolean))
+      );
+
+      // Read latest cards and collections directly from IndexedDB so newly created collections aren't missed by stale React closures
+      const [dbCols, dbTargets] = await Promise.all([
+        getDbCollections(),
+        db.cards.bulkGet(cardIds),
+      ]);
+      const targets = dbTargets.filter((c): c is Card => Boolean(c));
+      if (targets.length === 0) return;
+
+      const colMap = new Map(dbCols.map((c) => [c.collectionId, c.name]));
+      const names = normalizedColIds
         .map((id) => colMap.get(id))
         .filter((x): x is string => Boolean(x));
 
+      const affectedColIds = new Set<string>(normalizedColIds);
+      const nextTargets: Card[] = [];
       for (const c of targets) {
-        await updateDbCard(c.cardId, {
-          collectionIds,
-          collectionId: collectionIds[0],
+        for (const existingId of c.collectionIds || (c.collectionId ? [c.collectionId] : [])) {
+          affectedColIds.add(existingId);
+        }
+        const updatedLocal: Card = {
+          ...c,
+          collectionIds: normalizedColIds,
+          collectionId: normalizedColIds[0],
           collectionNames: names,
           collectionName: names.join(', '),
           updateTime: Date.now(),
           pendingSync: !active.isDemo,
-        });
+        };
+        nextTargets.push(updatedLocal);
+        await updateDbCard(c.cardId, updatedLocal);
+      }
+
+      // Keep collection cardCount in sync immediately in IndexedDB
+      const activeCards = await db.cards.where('targetState').equals(0).toArray();
+      const liveCounts = new Map<string, number>();
+      for (const ac of activeCards) {
+        const ids =
+          ac.collectionIds && ac.collectionIds.length > 0
+            ? ac.collectionIds
+            : ac.collectionId
+              ? [ac.collectionId]
+              : [];
+        for (const cid of new Set(ids)) {
+          liveCounts.set(cid, (liveCounts.get(cid) || 0) + 1);
+        }
+      }
+      for (const cid of affectedColIds) {
+        await db.collections.update(cid, { cardCount: liveCounts.get(cid) || 0 });
       }
       await refreshFromDb();
 
@@ -1039,7 +1076,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
           await enqueueOfflineOperation({
             entityId: c.cardId,
             action: 'ASSIGN_COLLECTIONS',
-            payload: { collectionIds },
+            payload: { collectionIds: normalizedColIds },
             baseUpdateTime: c.updateTime,
           });
         }
@@ -1049,15 +1086,15 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
 
       const res = await bulkAssignCollectionCloudCards(
         'SESSION_COOKIE',
-        targets,
-        collectionIds
+        nextTargets,
+        normalizedColIds
       );
       if (!res.success) {
         for (const c of targets) {
           await enqueueOfflineOperation({
             entityId: c.cardId,
             action: 'ASSIGN_COLLECTIONS',
-            payload: { collectionIds },
+            payload: { collectionIds: normalizedColIds },
             baseUpdateTime: c.updateTime,
           });
         }
@@ -1070,7 +1107,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       broadcastSyncUpdate('collections-assigned');
       await refreshFromDb();
     },
-    [cards, collections, refreshFromDb]
+    [refreshFromDb]
   );
 
   const createCollection = useCallback(
@@ -1136,6 +1173,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
         return col;
       }
 
+      await saveDbCollection(res.collection);
       await refreshFromDb();
       return res.collection;
     },
@@ -1208,45 +1246,105 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       const active = userRef.current;
       if (!active) return;
 
+      await markCollectionDeletedTombstone(collectionId);
       await db.collections.delete(collectionId);
-      // Strip collection ref locally from affected cards cleanly
-      const affected = cards.filter(
+
+      // Cancel pending unsynced create/update queue entries for this collection
+      const pendingColOps = await db.syncQueue.where('entityId').equals(collectionId).toArray();
+      const hadPendingCreate = pendingColOps.some((op) => op.action === 'CREATE_COLLECTION');
+      if (pendingColOps.length > 0) {
+        await db.syncQueue.where('entityId').equals(collectionId).delete();
+      }
+
+      // Strip collection ref locally from affected cards using authoritative IndexedDB rows
+      const [allDbCards, remainingDbCols] = await Promise.all([
+        db.cards.toArray(),
+        db.collections.toArray(),
+      ]);
+      const colNameMap = new Map(remainingDbCols.map((c) => [c.collectionId, c.name]));
+      const affected = allDbCards.filter(
         (c) => c.collectionId === collectionId || c.collectionIds?.includes(collectionId)
       );
+      const updatedTargets: Card[] = [];
       for (const c of affected) {
         const nextIds = (c.collectionIds || (c.collectionId ? [c.collectionId] : [])).filter(
           (id) => id !== collectionId
         );
-        await updateDbCard(c.cardId, {
+        const nextNames = nextIds
+          .map((id) => colNameMap.get(id))
+          .filter((n): n is string => Boolean(n));
+        const patched: Card = {
+          ...c,
           collectionIds: nextIds,
           collectionId: nextIds[0],
-        });
+          collectionNames: nextNames,
+          collectionName: nextNames.join(', '),
+          updateTime: Date.now(),
+          pendingSync: !active.isDemo,
+        };
+        updatedTargets.push(patched);
+        await updateDbCard(c.cardId, patched);
       }
       await refreshFromDb();
 
       if (active.isDemo) return;
 
       if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-        await enqueueOfflineOperation({
-          entityId: collectionId,
-          action: 'DELETE_COLLECTION',
-          payload: {},
-        });
+        for (const c of updatedTargets) {
+          await enqueueOfflineOperation({
+            entityId: c.cardId,
+            action: 'ASSIGN_COLLECTIONS',
+            payload: { collectionIds: c.collectionIds || [] },
+            baseUpdateTime: c.updateTime,
+          });
+        }
+        if (!hadPendingCreate) {
+          await enqueueOfflineOperation({
+            entityId: collectionId,
+            action: 'DELETE_COLLECTION',
+            payload: {},
+          });
+        }
         await refreshFromDb();
         return;
       }
 
-      const res = await deleteCloudCollection('SESSION_COOKIE', collectionId);
-      if (!res.success) {
-        await enqueueOfflineOperation({
-          entityId: collectionId,
-          action: 'DELETE_COLLECTION',
-          payload: {},
-        });
+      // Sync stripped collection references on affected cards cleanly
+      if (updatedTargets.length > 0) {
+        for (const c of updatedTargets) {
+          const assignRes = await bulkAssignCollectionCloudCards(
+            'SESSION_COOKIE',
+            [c],
+            c.collectionIds || []
+          );
+          if (!assignRes.success) {
+            await enqueueOfflineOperation({
+              entityId: c.cardId,
+              action: 'ASSIGN_COLLECTIONS',
+              payload: { collectionIds: c.collectionIds || [] },
+              baseUpdateTime: c.updateTime,
+            });
+          } else {
+            await updateDbCard(c.cardId, { pendingSync: false });
+          }
+        }
       }
+
+      if (!hadPendingCreate) {
+        const res = await deleteCloudCollection('SESSION_COOKIE', collectionId);
+        if (!res.success) {
+          await enqueueOfflineOperation({
+            entityId: collectionId,
+            action: 'DELETE_COLLECTION',
+            payload: {},
+          });
+        }
+      }
+
+      broadcastSyncUpdate('collection-deleted');
       await refreshFromDb();
     },
-    [cards, refreshFromDb]
+    [refreshFromDb]
   );
 
   const dismissSuggestion = useCallback(
@@ -1421,7 +1519,6 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
         if (!aiRes) {
           return {
             success: false,
-            error: 'Nothing AI did not return updated results for this capture.',
           };
         }
 

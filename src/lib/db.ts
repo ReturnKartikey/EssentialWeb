@@ -205,19 +205,41 @@ export async function getDbCollections(): Promise<Collection[]> {
   return list.sort((a, b) => (b.updateTime || 0) - (a.updateTime || 0));
 }
 
+const DELETED_COLLECTION_TOMBSTONES_KEY = 'deletedCollectionTombstones';
+const COLLECTION_TOMBSTONE_TTL_MS = 10 * 60 * 1000;
+
+export async function markCollectionDeletedTombstone(collectionId: string): Promise<void> {
+  if (!isBrowser()) return;
+  await db.transaction('rw', db.meta, async () => {
+    const existing = await db.meta.get(DELETED_COLLECTION_TOMBSTONES_KEY);
+    const now = Date.now();
+    const map: Record<string, number> = {};
+    if (existing?.value && typeof existing.value === 'object') {
+      for (const [id, exp] of Object.entries(existing.value as Record<string, number>)) {
+        if (typeof exp === 'number' && exp > now) {
+          map[id] = exp;
+        }
+      }
+    }
+    map[collectionId] = now + COLLECTION_TOMBSTONE_TTL_MS;
+    await db.meta.put({ key: DELETED_COLLECTION_TOMBSTONES_KEY, value: map });
+  });
+}
+
 export async function saveDbCollections(
   collections: Collection[],
   replaceAll = false
 ): Promise<void> {
   if (!isBrowser()) return;
 
-  await db.transaction('rw', db.collections, db.cards, db.syncQueue, async () => {
+  await db.transaction('rw', [db.collections, db.cards, db.syncQueue, db.meta], async () => {
     let finalCollections = collections;
 
     if (replaceAll) {
-      const [localCols, queueItems] = await Promise.all([
+      const [localCols, queueItems, tombstoneMeta] = await Promise.all([
         db.collections.toArray(),
         db.syncQueue.toArray(),
+        db.meta.get(DELETED_COLLECTION_TOMBSTONES_KEY),
       ]);
 
       const queuedCollectionIds = new Set(
@@ -236,6 +258,23 @@ export async function saveDbCollections(
           .filter((q) => q.action === 'DELETE_COLLECTION')
           .map((q) => q.entityId)
       );
+
+      const now = Date.now();
+      const activeTombstones: Record<string, number> = {};
+      let tombstonesChanged = false;
+      if (tombstoneMeta?.value && typeof tombstoneMeta.value === 'object') {
+        for (const [id, exp] of Object.entries(tombstoneMeta.value as Record<string, number>)) {
+          if (typeof exp === 'number' && exp > now) {
+            activeTombstones[id] = exp;
+            deletedIds.add(id);
+          } else {
+            tombstonesChanged = true;
+          }
+        }
+      }
+      if (tombstonesChanged) {
+        await db.meta.put({ key: DELETED_COLLECTION_TOMBSTONES_KEY, value: activeTombstones });
+      }
 
       const localById = new Map(localCols.map((c) => [c.collectionId, c]));
       const mergedCols: Collection[] = [];
@@ -256,9 +295,16 @@ export async function saveDbCollections(
         });
       }
 
+      const recentThreshold = Date.now() - 120_000;
       for (const localCol of localCols) {
         if (!seen.has(localCol.collectionId) && !deletedIds.has(localCol.collectionId)) {
-          if (queuedCollectionIds.has(localCol.collectionId) || localCol.pendingSync) {
+          const isRecentlyCreated =
+            typeof localCol.updateTime === 'number' && localCol.updateTime >= recentThreshold;
+          if (
+            queuedCollectionIds.has(localCol.collectionId) ||
+            localCol.pendingSync ||
+            isRecentlyCreated
+          ) {
             mergedCols.push(localCol);
           }
         }

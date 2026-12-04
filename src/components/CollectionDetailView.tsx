@@ -376,10 +376,10 @@ export function CollectionDetailView({
         confirmLabel="Delete collection"
         destructive
         onCancel={() => setConfirmDeleteOpen(false)}
-        onConfirm={async () => {
-          await deleteCollection(collectionId);
+        onConfirm={() => {
           setConfirmDeleteOpen(false);
           onBack();
+          void deleteCollection(collectionId);
         }}
       />
     </section>
