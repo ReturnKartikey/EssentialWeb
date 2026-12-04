@@ -276,8 +276,10 @@ function EssentialWorkspace() {
       />
 
       <main>
-        <div key={viewTransitionKey} className="animate-view-enter">
-          {view.type === 'library' && (
+        <div
+          className={view.type === 'library' ? 'animate-view-enter block' : 'hidden'}
+          aria-hidden={view.type !== 'library'}
+        >
           <LibraryView
             filtersEnabled={filtersEnabled}
             activeFilter={libraryFilter}
@@ -304,19 +306,28 @@ function EssentialWorkspace() {
             onOpenCreateCapture={() => setCaptureOpen(true)}
             onRequestBulkTrash={(cardIds) => setPendingBulkTrashIds(cardIds)}
           />
-        )}
+        </div>
 
-        {view.type === 'for_you' && (
+        <div
+          className={view.type === 'for_you' ? 'animate-view-enter block' : 'hidden'}
+          aria-hidden={view.type !== 'for_you'}
+        >
           <ForYouView
             onOpenNote={openNote}
-            onOpenEvents={() => navigateTo({ type: 'events' })}
+            onOpenEvents={() => {
+              saveCurrentScroll(view);
+              navigateTo({ type: 'events' });
+            }}
             onOpenCreateTask={() => setTaskModalState({ open: true, defaultIsEvent: false })}
             onOpenCollection={(collectionId) => {
               saveCurrentScroll(view);
               navigateTo({ type: 'collection', collectionId });
             }}
           />
-        )}
+        </div>
+
+        {view.type !== 'library' && view.type !== 'for_you' && (
+          <div key={viewTransitionKey} className="animate-view-enter">
 
         {view.type === 'events' && (
           <EventsView
@@ -400,16 +411,34 @@ function EssentialWorkspace() {
         {view.type === 'language' && (
           <LanguagePickerView onBack={() => navigateTo({ type: 'settings' })} />
         )}
-        </div>
+          </div>
+        )}
       </main>
 
       <FloatingDock
         activeTab={dockTab}
         user={user}
         hasWarningDot={pendingCount > 0 || conflictCards.length > 0 || sessionExpired}
-        onSelectForYou={() => navigateTo({ type: 'for_you' })}
-        onSelectLibrary={() => navigateTo({ type: 'library' })}
-        onOpenProfile={() => navigateTo({ type: 'profile' })}
+        onSelectForYou={() => {
+          if (view.type === 'for_you') {
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+            return;
+          }
+          saveCurrentScroll(view);
+          navigateTo({ type: 'for_you' }, { restoreScroll: true });
+        }}
+        onSelectLibrary={() => {
+          if (view.type === 'library') {
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+            return;
+          }
+          saveCurrentScroll(view);
+          navigateTo({ type: 'library' }, { restoreScroll: true });
+        }}
+        onOpenProfile={() => {
+          saveCurrentScroll(view);
+          navigateTo({ type: 'profile' });
+        }}
         onOpenSearch={() => setSearchOpen(true)}
       />
 

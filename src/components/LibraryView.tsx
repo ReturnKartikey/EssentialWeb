@@ -116,32 +116,39 @@ export function LibraryView({
     return sortCards(filtered, sortOrder);
   }, [activeCards, activeFilter, filtersEnabled, selectedTag, sortOrder]);
 
-  const collectionThumbnails = useMemo(() => {
-    const map = new Map<string, (typeof activeCards)[number]>();
+  const { collectionThumbnails, collectionCounts } = useMemo(() => {
+    const thumbMap = new Map<string, (typeof activeCards)[number]>();
+    const countMap = new Map<string, number>();
     const cardById = new Map(activeCards.map((c) => [c.cardId, c]));
+    const colById = new Map(collections.map((col) => [col.collectionId, col]));
 
     for (const col of collections) {
       if (col.coverCardId && cardById.has(col.coverCardId)) {
-        map.set(col.collectionId, cardById.get(col.coverCardId)!);
+        thumbMap.set(col.collectionId, cardById.get(col.coverCardId)!);
       }
     }
 
     for (const c of activeCards) {
       const colIds =
         c.collectionIds && c.collectionIds.length > 0
-          ? c.collectionIds
+          ? Array.from(new Set(c.collectionIds))
           : c.collectionId
             ? [c.collectionId]
             : [];
       for (const cid of colIds) {
-        const colObj = collections.find((col) => col.collectionId === cid);
+        countMap.set(cid, (countMap.get(cid) || 0) + 1);
+        const colObj = colById.get(cid);
         if (colObj?.coverCardId && cardById.has(colObj.coverCardId)) continue;
-        if (!map.has(cid) || ((c.imageUrl || c.cachedImageUrl) && !(map.get(cid)?.imageUrl || map.get(cid)?.cachedImageUrl))) {
-          map.set(cid, c);
+        if (
+          !thumbMap.has(cid) ||
+          ((c.imageUrl || c.cachedImageUrl) &&
+            !(thumbMap.get(cid)?.imageUrl || thumbMap.get(cid)?.cachedImageUrl))
+        ) {
+          thumbMap.set(cid, c);
         }
       }
     }
-    return map;
+    return { collectionThumbnails: thumbMap, collectionCounts: countMap };
   }, [activeCards, collections]);
 
   const handleCreateCollectionSubmit = async (e: React.FormEvent) => {
@@ -222,7 +229,7 @@ export function LibraryView({
                   >
                     <div className="flex min-w-0 flex-1 flex-col justify-between">
                       <span className="font-meta-mono text-meta-mono text-text-secondary tabular-nums">
-                        {col.cardCount ?? 0}
+                        {collectionCounts.get(col.collectionId) ?? col.cardCount ?? 0}
                       </span>
                       <h3 className="line-clamp-2 font-headline-lg text-headline-lg text-text-primary">
                         {col.name}
