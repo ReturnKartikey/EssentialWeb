@@ -11,9 +11,9 @@ function DotMatrixEssentialLogo() {
     <img
       src="/logo.png"
       alt="Essential Space Logo"
-      width={64}
-      height={64}
-      className="mb-6 h-16 w-16 rounded-2xl object-contain"
+      width={88}
+      height={88}
+      className="mb-5 h-[88px] w-[88px] rounded-2xl object-contain"
     />
   );
 }
@@ -291,9 +291,6 @@ function LoginFormContent({ allowAltAuth }: { allowAltAuth: boolean }) {
       <main className="flex min-h-screen flex-col items-center justify-center bg-canvas px-4 py-12">
         <div className="mb-8 flex flex-col items-center text-center">
           <DotMatrixEssentialLogo />
-          <div className="font-section-label text-section-label uppercase tracking-[0.28em] text-text-secondary">
-            ESSENTIAL
-          </div>
         </div>
 
         <div className="animate-essential-in w-full max-w-[480px] rounded-[28px] bg-surface-card p-space-lg sm:p-space-xl">
@@ -387,11 +384,8 @@ function LoginFormContent({ allowAltAuth }: { allowAltAuth: boolean }) {
   return (
     <main className="flex min-h-screen w-full items-center justify-center bg-canvas px-6">
       <div className="mx-auto flex w-full max-w-[400px] flex-col items-center">
-        <div className="mb-12 flex flex-col items-center">
+        <div className="mb-10 flex flex-col items-center">
           <DotMatrixEssentialLogo />
-          <div className="mb-3 font-section-label text-section-label uppercase tracking-[0.28em] text-text-primary">
-            ESSENTIAL
-          </div>
           <p className="text-center font-body-md text-body-md text-text-secondary">
             Sign in to Essential Space Web
           </p>
@@ -427,35 +421,47 @@ function LoginFormContent({ allowAltAuth }: { allowAltAuth: boolean }) {
                 required
                 autoComplete="email"
                 spellCheck={false}
-                placeholder="name@nothing.tech"
+                placeholder="Email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 className="essential-focus h-[52px] w-full rounded-full bg-surface-card px-6 font-body-md text-base text-text-primary outline-none transition-colors placeholder:text-text-tertiary focus:bg-surface-subtle sm:text-body-md"
               />
             </div>
 
-            <div className="relative flex w-full items-center">
-              <label htmlFor="login-password" className="sr-only">
-                Password
-              </label>
-              <input
-                id="login-password"
-                type={showPassword ? 'text' : 'password'}
-                autoComplete="current-password"
-                spellCheck={false}
-                placeholder="••••••••••••"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="essential-focus h-[52px] w-full rounded-full bg-surface-card pl-6 pr-14 font-body-md text-base text-text-primary outline-none transition-colors placeholder:text-text-tertiary focus:bg-surface-subtle sm:text-body-md"
-              />
-              <button
-                type="button"
-                onClick={() => setShowPassword((prev) => !prev)}
-                aria-label="Toggle password visibility"
-                className="essential-focus absolute right-4 flex h-8 w-8 items-center justify-center rounded-full text-text-tertiary transition-colors hover:text-text-primary"
-              >
-                <EyeIcon visible={showPassword} />
-              </button>
+            <div className="w-full space-y-2">
+              <div className="relative flex w-full items-center">
+                <label htmlFor="login-password" className="sr-only">
+                  Password
+                </label>
+                <input
+                  id="login-password"
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete="current-password"
+                  spellCheck={false}
+                  placeholder="Password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="essential-focus h-[52px] w-full rounded-full bg-surface-card pl-6 pr-14 font-body-md text-base text-text-primary outline-none transition-colors placeholder:text-text-tertiary focus:bg-surface-subtle sm:text-body-md"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label="Toggle password visibility"
+                  className="essential-focus absolute right-4 flex h-8 w-8 items-center justify-center rounded-full text-text-tertiary transition-colors hover:text-text-primary"
+                >
+                  <EyeIcon visible={showPassword} />
+                </button>
+              </div>
+              <div className="flex justify-end px-3">
+                <a
+                  href="https://account.nothing.tech"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="essential-focus font-body-sm text-xs text-text-tertiary transition-colors hover:text-text-primary"
+                >
+                  Forgot password?
+                </a>
+              </div>
             </div>
 
             <div className="flex w-full flex-col items-center gap-6 pt-4">
