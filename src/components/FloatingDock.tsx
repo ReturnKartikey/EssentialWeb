@@ -27,16 +27,10 @@ export function FloatingDock({
   const initial = displayName.trim().charAt(0).toUpperCase() || 'K';
 
   const dockPillSurface =
-    'border border-white/[0.08] bg-[#161618]/55 bg-gradient-to-b from-white/[0.07] to-transparent backdrop-blur-2xl backdrop-saturate-150 shadow-[0_16px_40px_rgba(0,0,0,0.85),0_4px_12px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.12)]';
+    'border border-white/[0.18] bg-transparent backdrop-blur-xl backdrop-saturate-150 shadow-[0_10px_28px_rgba(0,0,0,0.45),0_2px_8px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.22)]';
 
   return (
     <>
-      {/* Subtle bottom scrim to anchor the floating glass bar cleanly */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-x-0 bottom-0 z-40 h-24 bg-gradient-to-t from-canvas/55 via-canvas/15 to-transparent"
-      />
-
       <div
         aria-label="Primary workspace navigation"
         className="pointer-events-none fixed bottom-7 left-1/2 z-50 flex -translate-x-1/2 items-center gap-space-sm px-4"
@@ -46,7 +40,7 @@ export function FloatingDock({
           type="button"
           onClick={onOpenProfile}
           aria-label="Profile"
-          className={`essential-focus pointer-events-auto relative flex h-12 w-12 items-center justify-center rounded-full text-text-primary transition-[background-color,transform,border-color] duration-150 hover:border-white/[0.14] hover:bg-white/[0.12] active:scale-[0.98] ${dockPillSurface}`}
+          className={`essential-focus pointer-events-auto relative flex h-12 w-12 items-center justify-center rounded-full text-text-primary transition-[background-color,transform,border-color] duration-150 hover:border-white/[0.28] hover:bg-white/[0.06] active:scale-[0.98] ${dockPillSurface}`}
         >
           <span className="font-ndot text-sm leading-none tracking-widest">
             {initial}
@@ -54,7 +48,7 @@ export function FloatingDock({
           {hasWarningDot && (
             <span
               aria-hidden="true"
-              className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-accent-red ring-2 ring-[#161618]"
+              className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-accent-red ring-2 ring-canvas"
             />
           )}
         </button>
@@ -74,7 +68,7 @@ export function FloatingDock({
                     ? 'translate3d(0%, 0, 0) scale(1)'
                     : 'translate3d(50%, 0, 0) scale(0.95)',
             }}
-            className={`pointer-events-none absolute bottom-1 left-1 top-1 w-[calc(50%-4px)] rounded-full bg-white/[0.14] shadow-[0_2px_6px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.08)] transition-[transform,opacity] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none ${
+            className={`pointer-events-none absolute bottom-1 left-1 top-1 w-[calc(50%-4px)] rounded-full bg-white/[0.1] shadow-[0_2px_8px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.16)] ring-1 ring-inset ring-white/[0.18] transition-[transform,opacity] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none ${
               activeTab === 'other' ? 'opacity-0' : 'opacity-100'
             }`}
           />
@@ -113,7 +107,7 @@ export function FloatingDock({
           type="button"
           onClick={onOpenSearch}
           aria-label="Search"
-          className={`essential-focus pointer-events-auto flex h-12 w-12 items-center justify-center rounded-full text-text-primary transition-[background-color,transform,border-color] duration-150 hover:border-white/[0.14] hover:bg-white/[0.12] active:scale-[0.98] ${dockPillSurface}`}
+          className={`essential-focus pointer-events-auto flex h-12 w-12 items-center justify-center rounded-full text-text-primary transition-[background-color,transform,border-color] duration-150 hover:border-white/[0.28] hover:bg-white/[0.06] active:scale-[0.98] ${dockPillSurface}`}
         >
           <span className="material-symbols-outlined text-[20px] font-light">search</span>
         </button>
