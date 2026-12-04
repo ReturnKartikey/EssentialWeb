@@ -85,33 +85,109 @@ function collectFilesToSign(
   return filesToSign;
 }
 
+const SIGN_CHUNK_SIZE = 25;
+const MAX_CONCURRENT_SIGN_BATCHES = 4;
+const MAX_CONCURRENT_PAGE_FETCHES = 4;
+
+function isSignedUrlStillValid(url?: string, minRemainingMs = 2 * 60 * 1000): boolean {
+  if (!url) return false;
+  if (url.startsWith('data:')) return true;
+  try {
+    const parsed = new URL(url);
+    const expiresParam = parsed.searchParams.get('Expires');
+    if (expiresParam && /^\d+$/.test(expiresParam)) {
+      return Number(expiresParam) * 1000 - Date.now() > minRemainingMs;
+    }
+    const googDate = parsed.searchParams.get('X-Goog-Date');
+    const googExpires = parsed.searchParams.get('X-Goog-Expires');
+    if (googDate && googExpires && /^\d+$/.test(googExpires)) {
+      const m = googDate.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/);
+      if (m) {
+        const issuedMs = Date.UTC(
+          Number(m[1]),
+          Number(m[2]) - 1,
+          Number(m[3]),
+          Number(m[4]),
+          Number(m[5]),
+          Number(m[6])
+        );
+        return issuedMs + Number(googExpires) * 1000 - Date.now() > minRemainingMs;
+      }
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
+function seedValidSignedUrlsFromDb(
+  existingDbCards: Card[],
+  targetMap = new Map<string, string>()
+): Map<string, string> {
+  for (const card of existingDbCards) {
+    if (!Array.isArray(card.files) || card.files.length === 0) continue;
+    const imgValid = isSignedUrlStillValid(card.imageUrl) ? card.imageUrl : undefined;
+    const audioValid = isSignedUrlStillValid(card.audio?.audioUri)
+      ? card.audio?.audioUri
+      : undefined;
+    if (!imgValid && !audioValid) continue;
+
+    for (const f of card.files) {
+      if (!f.gcsKey || targetMap.has(f.gcsKey)) continue;
+      if (audioValid && isAudioKey(f.gcsKey)) {
+        targetMap.set(f.gcsKey, audioValid);
+      } else if (imgValid && isImageKey(f.gcsKey)) {
+        targetMap.set(f.gcsKey, imgValid);
+      }
+    }
+  }
+  return targetMap;
+}
+
 async function signFilesBatch(
   headers: Record<string, string>,
   filesToSign: Array<{ region: string; gcsKey: string }>,
   targetMap = new Map<string, string>()
 ): Promise<Map<string, string>> {
   if (filesToSign.length === 0) return targetMap;
-  try {
-    const fileRes = await nothingFetch(`${NOTHING_BASE_URL}/storage/card/v1/files`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ files: filesToSign }),
-    });
 
-    if (fileRes.ok) {
-      const fileData = await fileRes.json();
-      if (Array.isArray(fileData.data)) {
-        for (const item of fileData.data) {
-          const resolvedUrl = item.signUrl || item.signedUrl;
-          if (item.gcsKey && resolvedUrl) {
-            targetMap.set(item.gcsKey, resolvedUrl);
+  const chunks: Array<Array<{ region: string; gcsKey: string }>> = [];
+  for (let i = 0; i < filesToSign.length; i += SIGN_CHUNK_SIZE) {
+    chunks.push(filesToSign.slice(i, i + SIGN_CHUNK_SIZE));
+  }
+
+  let nextChunkIdx = 0;
+  const workerCount = Math.min(MAX_CONCURRENT_SIGN_BATCHES, chunks.length);
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (nextChunkIdx < chunks.length) {
+        const chunk = chunks[nextChunkIdx++];
+        if (!chunk) break;
+        try {
+          const fileRes = await nothingFetch(`${NOTHING_BASE_URL}/storage/card/v1/files`, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({ files: chunk }),
+          });
+
+          if (fileRes.ok) {
+            const fileData = await fileRes.json();
+            if (Array.isArray(fileData.data)) {
+              for (const item of fileData.data) {
+                const resolvedUrl = item.signUrl || item.signedUrl;
+                if (item.gcsKey && resolvedUrl) {
+                  targetMap.set(item.gcsKey, resolvedUrl);
+                }
+              }
+            }
           }
+        } catch (fileErr) {
+          console.warn('Failed to resolve signed URLs for files:', fileErr);
         }
       }
-    }
-  } catch (fileErr) {
-    console.warn('Failed to resolve signed URLs for files:', fileErr);
-  }
+    })
+  );
+
   return targetMap;
 }
 
@@ -154,8 +230,8 @@ async function runSyncNothingCloud(
 
   const headers = generateNothingAuthHeaders(activeToken);
 
-  // 1a. Fetch Page 1 of active cards + collections in parallel for instant first render
-  const [firstPageRes, collRes] = await Promise.all([
+  // 1a. Fetch Page 1, collections, existing IndexedDB cache, and trash watermark together
+  const [firstPageRes, collRes, existingDbCards, lastTrashSync] = await Promise.all([
     nothingFetch(`${NOTHING_BASE_URL}/storage/card/v1/list`, {
       method: 'POST',
       headers,
@@ -166,6 +242,8 @@ async function runSyncNothingCloud(
       headers,
       body: JSON.stringify({}),
     }).catch(() => null),
+    db.cards.toArray().catch(() => [] as Card[]),
+    getDbMeta<number>('lastTrashSyncTime').catch(() => null),
   ]);
 
   if (firstPageRes.status === 401 || firstPageRes.status === 403) {
@@ -179,6 +257,12 @@ async function runSyncNothingCloud(
 
   const firstPageData = await firstPageRes.json();
   const firstItems: any[] = firstPageData?.data?.page_data || [];
+  const totalCount = Number(
+    firstPageData?.data?.total ??
+      firstPageData?.data?.total_count ??
+      firstPageData?.data?.totalCount ??
+      0
+  );
 
   // Parse collections right away so Page 1 has full collection names
   let mappedCollections: Collection[] = [];
@@ -200,27 +284,53 @@ async function runSyncNothingCloud(
     console.warn('Failed to fetch collections:', collErr);
   }
 
-  // 1b. Start remaining active pages & Trash bin in parallel while signing Page 1 media
+  // 1b. Fetch remaining active pages concurrently (using totalCount or speculative 3-page waves)
   const fetchRemainingActivePages = async (): Promise<any[]> => {
     if (firstItems.length < 100) return [];
-    const extra: any[] = [];
-    let pageNo = 2;
-    let hasMore = true;
-    while (hasMore && pageNo <= 100) {
+    const fetchPage = async (pageNo: number): Promise<any[]> => {
       const res = await nothingFetch(`${NOTHING_BASE_URL}/storage/card/v1/list`, {
         method: 'POST',
         headers,
         body: JSON.stringify({ pageNo, pageSize: 100 }),
       });
-      if (!res.ok) break;
+      if (!res.ok) return [];
       const data = await res.json();
-      const items: any[] = data?.data?.page_data || [];
-      extra.push(...items);
-      if (items.length < 100) {
-        hasMore = false;
-      } else {
-        pageNo++;
+      return Array.isArray(data?.data?.page_data) ? data.data.page_data : [];
+    };
+
+    if (Number.isFinite(totalCount) && totalCount > firstItems.length) {
+      const totalPages = Math.min(100, Math.ceil(totalCount / 100));
+      const pageNums = Array.from({ length: totalPages - 1 }, (_, i) => i + 2);
+      const pageResults = new Array<any[]>(pageNums.length);
+      let cursor = 0;
+      const workers = Math.min(MAX_CONCURRENT_PAGE_FETCHES, pageNums.length);
+      await Promise.all(
+        Array.from({ length: workers }, async () => {
+          while (cursor < pageNums.length) {
+            const idx = cursor++;
+            const pg = pageNums[idx];
+            if (pg) pageResults[idx] = await fetchPage(pg);
+          }
+        })
+      );
+      return pageResults.flat();
+    }
+
+    const extra: any[] = [];
+    let startPage = 2;
+    while (startPage <= 100) {
+      const wave = [startPage, startPage + 1, startPage + 2].filter((p) => p <= 100);
+      const results = await Promise.all(wave.map(fetchPage));
+      let reachedEnd = false;
+      for (const items of results) {
+        extra.push(...items);
+        if (items.length < 100) {
+          reachedEnd = true;
+          break;
+        }
       }
+      if (reachedEnd || results.length < wave.length) break;
+      startPage += wave.length;
     }
     return extra;
   };
@@ -256,7 +366,6 @@ async function runSyncNothingCloud(
     return trash;
   };
 
-  const lastTrashSync = await getDbMeta<number>('lastTrashSyncTime').catch(() => null);
   const shouldSyncTrash =
     Boolean(options?.forceTrashSync) ||
     !lastTrashSync ||
@@ -265,21 +374,51 @@ async function runSyncNothingCloud(
   const remainingActivePromise = fetchRemainingActivePages();
   const trashCardsPromise = shouldSyncTrash ? fetchTrashCards() : Promise.resolve<any[] | null>(null);
 
-  // Load existing cards from IndexedDB to preserve locally cached media and previews
-  const existingDbCards = await db.cards.toArray().catch(() => []);
   const existingDbMap = new Map(existingDbCards.map(c => [c.cardId, c]));
 
-  // 2. Sign ONLY Page 1's active media right away and render immediately
-  const page1Files = collectFilesToSign(firstItems);
-  const signUrlMap = await signFilesBatch(headers, page1Files);
+  // Reuse still-valid signed URLs from IndexedDB so repeat syncs don't re-sign 100+ files
+  const signUrlMap = seedValidSignedUrlsFromDb(existingDbCards);
 
   if (collectionsFetched) {
     await saveDbCollections(mappedCollections, true);
   }
 
+  // Render Page 1 immediately (on cold login, sign top 20 first in parallel while remaining load)
+  const page1PriorityFiles = collectFilesToSign(
+    firstItems.slice(0, 20),
+    new Set(signUrlMap.keys())
+  );
+  if (existingDbCards.length === 0 && page1PriorityFiles.length > 0) {
+    const quickPage1 = mapRawItemsToCards(firstItems, user.uuid, signUrlMap, existingDbMap);
+    attachCollectionsToCards(quickPage1, mappedCollections);
+    if (quickPage1.length > 0) {
+      await saveDbCards(quickPage1, false);
+      await options?.onProgress?.();
+    }
+  }
+
+  if (page1PriorityFiles.length > 0) {
+    await signFilesBatch(headers, page1PriorityFiles, signUrlMap);
+  }
+
+  const page1RemainingFiles = collectFilesToSign(
+    firstItems.slice(20),
+    new Set(signUrlMap.keys())
+  );
+  if (page1RemainingFiles.length > 0) {
+    // Publish priority images before finishing the remaining Page 1 batch
+    const priorityMapped = mapRawItemsToCards(firstItems, user.uuid, signUrlMap, existingDbMap);
+    attachCollectionsToCards(priorityMapped, mappedCollections);
+    if (priorityMapped.length > 0) {
+      await saveDbCards(priorityMapped, false);
+      await options?.onProgress?.();
+    }
+    await signFilesBatch(headers, page1RemainingFiles, signUrlMap);
+  }
+
   const page1Mapped = mapRawItemsToCards(firstItems, user.uuid, signUrlMap, existingDbMap);
   attachCollectionsToCards(page1Mapped, mappedCollections);
-  if (page1Mapped.length > 0) {
+  if (page1Mapped.length > 0 && (existingDbCards.length === 0 || page1PriorityFiles.length > 0)) {
     await saveDbCards(page1Mapped, false);
     await options?.onProgress?.();
     broadcastSyncUpdate('sync-progress');
@@ -323,8 +462,8 @@ async function runSyncNothingCloud(
   }
   await setDbMeta('cardsCount', mappedCards.length);
 
-  // Opportunistically warm recent media cache in background (first 24 image/audio assets)
-  void prefetchRecentMediaBlobs(mappedCards.slice(0, 24));
+  // Opportunistically warm recent uncached media assets in background (first 60 cards)
+  void prefetchRecentMediaBlobs(mappedCards.slice(0, 60));
   broadcastSyncUpdate('sync-completed');
 
   return {
@@ -719,7 +858,12 @@ function mapRawItemsToCards(
           : undefined,
       targetState: raw._isTrash ? 1 : (cardInfo.target_state ?? 0),
       createTime: cardInfo.create_time || raw.clientCreateTime || raw.deleteAt || Date.now(),
-      updateTime: raw.deleteAt || cardInfo.update_time || raw.clientUpdateTime || Date.now(),
+      updateTime:
+        raw.deleteAt ||
+        cardInfo.update_time ||
+        raw.clientUpdateTime ||
+        existingDbMap.get(cardId)?.updateTime ||
+        Date.now(),
       events: events.length > 0 ? events : undefined,
       link:
         cardType === 'LINK' || linkUrl
@@ -898,12 +1042,22 @@ async function prefetchSingleCardMedia(card: Card): Promise<boolean> {
 async function prefetchRecentMediaBlobs(cards: Card[]): Promise<void> {
   if (typeof navigator !== 'undefined' && !navigator.onLine) return;
 
-  const eligible = cards.filter((c) => c.targetState === 0);
+  const cachedKeys = new Set(
+    (await db.mediaCache.toCollection().primaryKeys().catch(() => [])).map(String)
+  );
+  const eligible = cards.filter((c) => {
+    if (c.targetState !== 0) return false;
+    const needsImg =
+      Boolean(c.imageUrl && /^https?:\/\//i.test(c.imageUrl)) &&
+      !cachedKeys.has(`${c.cardId}:image`);
+    const needsAudio = Boolean(c.audio && !c.audio.peaks?.length);
+    return needsImg || needsAudio;
+  });
   if (eligible.length === 0) return;
 
   let anyWaveformAnalyzed = false;
   let nextIdx = 0;
-  const workerCount = Math.min(4, eligible.length);
+  const workerCount = Math.min(8, eligible.length);
 
   await Promise.all(
     Array.from({ length: workerCount }, async () => {
@@ -932,47 +1086,60 @@ export async function precacheOfflineWorkspaceMedia(
   const targets = active.filter(
     (c) => (c.imageUrl && /^https?:\/\//i.test(c.imageUrl)) || Boolean(c.audio)
   );
+  const cachedKeys = new Set(
+    (await db.mediaCache.toCollection().primaryKeys().catch(() => [])).map(String)
+  );
+
   let cachedImages = 0;
   let cachedAudio = 0;
   let analyzedWaveforms = 0;
+  let completed = 0;
+  let nextIdx = 0;
+  const workerCount = Math.min(6, Math.max(1, targets.length));
 
-  for (let i = 0; i < targets.length; i++) {
-    const card = targets[i];
-    if (card.imageUrl && /^https?:\/\//i.test(card.imageUrl)) {
-      const imgKey = `${card.cardId}:image`;
-      try {
-        const existing = await getCachedMediaBlob(imgKey);
-        if (!existing) {
-          const res = await nothingFetch(card.imageUrl);
-          if (res.ok) {
-            const blob = await res.blob();
-            if (blob.size > 0 && blob.size < 8 * 1024 * 1024) {
-              await cacheMediaBlob({
-                key: imgKey,
-                cardId: card.cardId,
-                kind: 'image',
-                blob,
-                mimeType: blob.type || 'image/webp',
-                remoteUrl: card.imageUrl,
-                updatedAt: Date.now(),
-              });
-              cachedImages++;
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (nextIdx < targets.length) {
+        const card = targets[nextIdx++];
+        if (!card) break;
+
+        if (card.imageUrl && /^https?:\/\//i.test(card.imageUrl)) {
+          const imgKey = `${card.cardId}:image`;
+          if (!cachedKeys.has(imgKey)) {
+            try {
+              const res = await nothingFetch(card.imageUrl);
+              if (res.ok) {
+                const blob = await res.blob();
+                if (blob.size > 0 && blob.size < 8 * 1024 * 1024) {
+                  await cacheMediaBlob({
+                    key: imgKey,
+                    cardId: card.cardId,
+                    kind: 'image',
+                    blob,
+                    mimeType: blob.type || 'image/webp',
+                    remoteUrl: card.imageUrl,
+                    updatedAt: Date.now(),
+                  });
+                  cachedImages++;
+                }
+              }
+            } catch {
+              // ignore single media fetch error
             }
           }
         }
-      } catch {
-        // ignore single media fetch error
+
+        if (card.audio) {
+          const audioRes = await cacheAndAnalyzeSingleAudioCard(card);
+          if (audioRes.cached) cachedAudio++;
+          if (audioRes.analyzed) analyzedWaveforms++;
+        }
+
+        completed++;
+        onProgress?.(completed, targets.length);
       }
-    }
-
-    if (card.audio) {
-      const audioRes = await cacheAndAnalyzeSingleAudioCard(card);
-      if (audioRes.cached) cachedAudio++;
-      if (audioRes.analyzed) analyzedWaveforms++;
-    }
-
-    onProgress?.(i + 1, targets.length);
-  }
+    })
+  );
 
   if (analyzedWaveforms > 0 || cachedImages > 0 || cachedAudio > 0) {
     broadcastSyncUpdate('media-precached');

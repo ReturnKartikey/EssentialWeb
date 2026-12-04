@@ -173,7 +173,12 @@ async function handleProxy(req: NextRequest) {
         resHeaders.set(key, value);
       }
     });
-    resHeaders.set('Cache-Control', 'no-store');
+    resHeaders.set(
+      'Cache-Control',
+      !isNothingHost && (method === 'GET' || method === 'HEAD')
+        ? 'private, max-age=300'
+        : 'no-store'
+    );
     if (authExpired) {
       resHeaders.set('X-Session-Expired', '1');
     }
