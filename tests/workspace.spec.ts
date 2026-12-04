@@ -110,7 +110,14 @@ test.describe('Essential Space Workspace E2E Flows', () => {
     await expect(page.getByText('MAIN THEMES')).toBeVisible();
     await expect(page.getByText('Motion Curves')).toBeVisible();
     await expect(page.getByRole('button', { name: /Re-analyze AI/i })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Share capture' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Download capture' })).toBeVisible();
+    await page.getByRole('button', { name: 'Move capture to trash' }).click();
+    const trashDialog = page.getByRole('dialog', { name: 'Move capture to Trash?' });
+    await expect(trashDialog).toBeVisible();
+    const trashBox = await trashDialog.boundingBox();
+    expect(trashBox).not.toBeNull();
+    expect(trashBox!.y).toBe(0);
+    await trashDialog.getByRole('button', { name: 'Cancel' }).click();
     await page.getByRole('button', { name: 'Back to list' }).click();
     await expect(page.getByRole('tab', { name: /Notes/i })).toHaveAttribute('aria-selected', 'true');
 

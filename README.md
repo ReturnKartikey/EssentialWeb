@@ -6,17 +6,29 @@ Built with **Next.js 16 App Router**, **React 19**, **Tailwind CSS v4**, **Dexie
 
 ---
 
+## Screenshots
+
+| Library & Collections | For You (Events & Tasks) |
+| --- | --- |
+| ![Library view with collections, synced phone tag pills, masonry grid, and translucent dock](docs/screenshots/library.jpg) | ![For You view with upcoming events carousel and interactive tasks](docs/screenshots/for-you.jpg) |
+
+| Global Search (`⌘K` / `/`) | Account, Sync & Privacy |
+| --- | --- |
+| ![Global Search overlay with filter pills and suggested topics](docs/screenshots/search.png) | ![Account screen with Cloud Sync, Settings, Trash, and Essential Web Privacy](docs/screenshots/account.png) |
+
+---
+
 ## Key Features
 
 - **Nothing Account Authentication**:
   - Email + Password / Nothing OS 2FA OTP (`POST /api/auth/login`) with stateless encrypted OTP session fallback for serverless deployments
   - Direct Nothing JWT (`id_token` + optional `refreshToken`) handoff (`public/nothing-sync.user.js` or `/login?token=...`)
-  - Isolated **Demo Mode** (`action: 'demo'`) running strictly locally with seeded captures and zero Nothing Cloud traffic
+  - Isolated **Demo Mode** (`action: 'demo'`) and optional reviewer login running strictly locally with zero Nothing Cloud traffic (`NODE_ENV !== 'production'` or `ALLOW_DEMO_LOGIN=true`)
 - **Synchronized Workspace Views**:
-  - **Library**: Collections grid (`COLLECTIONS`), source/type filters (`All`, `Notes`, `Screenshots`, `Camera`, `Voice`, `Links`, `Tasks`) plus **synced phone `#tag` filter pills** with live counts, sorting, 4-column responsive masonry grid, and multi-select bulk actions
-  - **For You**: Event horizon headline, horizontal Events carousel, interactive Tasks checklist with urgent timestamps, and local suggestion grouping
+  - **Library**: Collections grid (`COLLECTIONS`), source/type filters (`All`, `Notes`, `Screenshots`, `Camera`, `Voice`, `Links`, `Tasks`) plus **synced phone `#tag` filter pills** with live counts, sorting, 4-column responsive masonry grid, multi-select bulk actions, preserved filter & scroll state across notes, and persistent tab mounting with zero reload when switching tabs
+  - **For You**: Event horizon headline, horizontal Events carousel, interactive Tasks checklist with delayed completion & undo, and local collection suggestions
   - **Global Search (`⌘K` / `/`)**: Live indexing across titles, summaries, note bodies, voice transcripts, `#tags`, links, tasks, locations, and collections with keyboard navigation (`↑`, `↓`, `↵`, `ESC`) and recent search history
-  - **Note & Capture Detail**: Split sticky media/metadata view, fullscreen zoom/pan image viewer (`Inspect`), interactive voice memo waveform scrubber (`-10s` / Play / `+10s` + highlight moments), transcripts, inline editing with tag/event management, share/download, and Add to Collection sheet
+  - **Note & Capture Detail**: Split sticky media/metadata view with cache-first IndexedDB image loading, fullscreen zoom/pan image viewer (`Inspect`), interactive voice memo waveform scrubber (`-10s` / Play / `+10s` + highlight moments), transcripts, inline editing with tag/event management, unified **Download** formats menu (`Image`, `PDF`, `Markdown`), `Re-analyze AI`, and Add to Collection sheet
   - **Capture & Task Creation**: Text notes, image/screenshot drag-drop & paste (`Ctrl+V` → client-side WebP conversion), microphone voice recording / audio upload, URL previews (`/api/link-preview`), and task/event composer (`T`)
   - **Trash & Recovery**: Soft-delete restore, permanent deletion confirmations, cleanup preferences, and local media cache sizing
   - **Account, Settings & Privacy**: AI analysis language selection, polling interval controls (`5s` / `10s` / `15s` / `30s` / `60s` / Manual), personal info session profile editor, **Essential Web Privacy** (`Privacy Policy`, `Cookie Policy`, `Terms`, `GitHub`), and full cache-wiping sign-out
@@ -37,21 +49,21 @@ Built with **Next.js 16 App Router**, **React 19**, **Tailwind CSS v4**, **Dexie
 ```
 
 1. **Push-Before-Pull**: Every sync cycle flushes ready operations from IndexedDB `syncQueue` (coalescing duplicate updates, uploading staged offline image/audio blobs to GCS via Firebase custom token first, and applying exponential backoff up to `60s`) before pulling Nothing Cloud state.
-2. **Progressive Page-1 Render**: Fetches Page 1 of active cards and Collections in parallel, signs Page 1 media right away, and commits immediately to IndexedDB (`onProgress`) while remaining active pages and Trash (checked on a 2-minute cadence or forced manual sync) complete in the background. Recent image/voice assets pre-cache in parallel batches of 4.
-3. **Conflict Safety**: Edits track `baseUpdateTime`. Both pull reconciliation (`reconcileCardsWithRemote`) and Nothing Cloud `300007` responses preserve conflicting edits side-by-side (`Keep phone version`, `Keep both`, or `Overwrite cloud with web edit`) rather than silently clobbering newer phone changes.
-4. **Sync Triggers**: Immediate push on mutation, configurable background polling while the tab is visible (`5s` / `10s` / `15s` / `30s` / `60s`), window `focus` and `visibilitychange`, browser `online`, manual `Sync`, and cross-tab `BroadcastChannel` updates.
+2. **Parallel Paging & Smart URL Signing**: Fetches Page 1 and Collections alongside IndexedDB cache together, reuses still-valid GCS signed URLs from IndexedDB, signs only missing/expiring keys in parallel chunks of 25, fetches remaining active pages concurrently, and warms up to 60 uncached media assets in parallel batches of 8.
+3. **Conflict Safety & Tombstones**: Edits track `baseUpdateTime`. Both pull reconciliation (`reconcileCardsWithRemote`) and Nothing Cloud `300007` responses preserve conflicting edits side-by-side (`Keep phone version`, `Keep both`, or `Overwrite cloud with web edit`), while collection creation/deletion guards prevent eventual-consistency sync races.
+4. **Sync Triggers**: Immediate push on mutation, configurable background polling while the tab is visible (`5s` / `10s` / `15s` / `30s` / `60s`), debounced window `focus` and `visibilitychange`, browser `online`, manual `Sync`, and cross-tab `BroadcastChannel` updates.
 
 ---
 
 ## Security Architecture
 
-- **Server-Side Token Ownership**: Nothing access tokens and refresh tokens are sealed inside a signed `HS256` `HttpOnly` cookie (`nothing_session`). Raw JWTs are never persisted in `IndexedDB` or `localStorage`, nor returned in `/api/auth/login` or `/api/auth/session` JSON responses. Pending 2FA/OTP authflow state uses an `AES-256-GCM` encrypted `HttpOnly` cookie (`nothing_otp_flow`).
+- **Server-Side Token Ownership**: Nothing access tokens and refresh tokens are sealed inside a signed `HS256` `HttpOnly` cookie (`nothing_session`). Raw JWTs are never persisted in `IndexedDB` or `localStorage`, nor returned in `/api/auth/login` or `/api/auth/session` JSON responses. Pending 2FA/OTP authflow state uses an `AES-256-GCM` encrypted `HttpOnly` cookie (`nothing_otp_flow`), and `POST /api/auth/logout` clears both cookies.
 - **Enforced Middleware Verification (`src/proxy.ts`)**: Requires `SESSION_SECRET` (at least 16 characters) in the environment and rejects unverified cookies cleanly.
-- **HTTP Security Headers (`next.config.ts`)**: Sends `Content-Security-Policy`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, and `Permissions-Policy`.
-- **Login & OTP Rate Limiting (`src/app/api/auth/login/route.ts`)**: Per-IP / per-session sliding-window throttling (`429` + `Retry-After`) protects Nothing Cloud auth endpoints from brute-force bursts.
+- **HTTP Security Headers & Auth Caching (`next.config.ts`)**: Sends `Content-Security-Policy`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy`, production `Strict-Transport-Security` (HSTS), and `Cache-Control: no-store` on `/api/auth/*` and Nothing API proxy responses.
+- **Login & OTP Rate Limiting (`src/app/api/auth/login/route.ts`)**: Per-IP / per-session sliding-window throttling (`429` + `Retry-After`) protects Nothing Cloud auth endpoints from brute-force bursts, and demo/reviewer bypasses remain disabled in production unless `ALLOW_DEMO_LOGIN=true`.
 - **Same-Origin Proxy (`src/app/api/proxy/route.ts`) & Hardened Worker (`worker/`)**: Strictly allowlists Nothing/Firebase/GCS HTTPS hosts, verifies same-origin headers (`verifySameOrigin` / `verifyWorkerOrigin`), injects `Authorization` server-side, disables upstream redirects (`redirect: 'manual'`), and handles transparent token refresh when `refreshToken` is present.
 - **SSRF Protection (`src/app/api/link-preview/route.ts`)**: Blocks `localhost`, loopback, link-local metadata (`169.254.169.254`), private IPv4/CIDR, integer/hex IPs, IPv6 ULA/link-local/IPv4-mapped bypasses (`::ffff:127.0.0.1`), and unsafe redirect hops.
-- **Session Hygiene**: `Sign out` deletes the server cookie, wipes temporary server storage, clears all Dexie IndexedDB tables (`cards`, `collections`, `auth`, `meta`, `syncQueue`, `mediaCache`, `dismissedSuggestions`), and clears user preference keys in `localStorage`.
+- **Session Hygiene**: `Sign out` deletes server cookies (`nothing_session` and `nothing_otp_flow`), wipes temporary server storage, clears all Dexie IndexedDB tables (`cards`, `collections`, `auth`, `meta`, `syncQueue`, `mediaCache`, `dismissedSuggestions`), and clears user preference keys in `localStorage`.
 
 ---
 
@@ -70,6 +82,7 @@ Set these **required** environment variables in `.env.local` (and in your hostin
 - `SESSION_SECRET`: 32–64+ random hex characters (`openssl rand -hex 32`)
 - `NOTHING_DEVICE_API_KEY`: Nothing Account device app-signing key (required for Email/Password/OTP login & token refresh)
 - `NOTHING_API_KEY`: Nothing Essential Space Cloud API key (required for cloud card sync & proxy requests)
+- `ALLOW_DEMO_LOGIN` *(optional)*: Set to `true` only if you want Demo Mode / reviewer login active in deployed production builds (omitting it restricts production strictly to real Nothing accounts)
 
 ### 2. Development Mode
 ```bash
@@ -93,7 +106,7 @@ npm run test:e2e
 
 ### 5. Deploying to Vercel
 1. Import this repository in [vercel.com/new](https://vercel.com/new) (Framework Preset: **Next.js**).
-2. Add `SESSION_SECRET`, `NOTHING_DEVICE_API_KEY`, and `NOTHING_API_KEY` under **Project Settings → Environment Variables**.
+2. Add `SESSION_SECRET`, `NOTHING_DEVICE_API_KEY`, and `NOTHING_API_KEY` (and optional `ALLOW_DEMO_LOGIN`) under **Project Settings → Environment Variables**.
 3. Deploy from `master`.
 
 ### 6. Docker Deployment

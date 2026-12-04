@@ -194,9 +194,9 @@ export function EssentialWebPrivacyView({ onBack }: EssentialWebPrivacyViewProps
                   4. Full Deletion & Portability
                 </h3>
                 <p className="mt-1.5 font-body-sm text-body-sm leading-relaxed text-text-secondary">
-                  You can export your workspace anytime as Markdown or JSON from Settings, or share
+                  You can export your workspace anytime as Markdown or JSON from Settings, or download
                   individual notes as Image, PDF, or Markdown. Clicking{' '}
-                  <span className="text-text-primary">Sign out</span> deletes your session cookie,
+                  <span className="text-text-primary">Sign out</span> deletes your session cookies,
                   wipes all IndexedDB tables (cards, collections, offline media cache, sync queue),
                   and clears app <span className="text-text-primary">localStorage</span> keys.
                 </p>
@@ -215,18 +215,25 @@ export function EssentialWebPrivacyView({ onBack }: EssentialWebPrivacyViewProps
               <div className="p-space-lg">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="font-body-md text-body-md font-medium text-text-primary">
-                    Essential Session Cookie (<span className="text-text-secondary">nothing_session</span>)
+                    Essential Auth Cookies (
+                    <span className="text-text-secondary">nothing_session</span> &amp;{' '}
+                    <span className="text-text-secondary">nothing_otp_flow</span>)
                   </h3>
                   <span className="rounded-full bg-surface-subtle px-3 py-1 font-meta-mono text-badge-mono uppercase text-text-primary">
                     Strictly Necessary
                   </span>
                 </div>
                 <p className="mt-1.5 font-body-sm text-body-sm leading-relaxed text-text-secondary">
-                  Essential Web uses a single signed <span className="text-text-primary">HS256</span>{' '}
+                  Essential Web uses a signed <span className="text-text-primary">HS256</span>{' '}
                   <span className="text-text-primary">HttpOnly</span>,{' '}
-                  <span className="text-text-primary">SameSite=Lax</span> cookie solely to keep your
-                  session authenticated and securely forward Nothing Cloud credentials server-side
-                  without exposing raw tokens to browser scripts.
+                  <span className="text-text-primary">SameSite=Lax</span> session cookie (
+                  <span className="text-text-primary">nothing_session</span>) to keep you signed in
+                  and forward Nothing Cloud credentials server-side without exposing tokens to
+                  browser scripts. During 2FA/OTP sign-in, a temporary 15-minute{' '}
+                  <span className="text-text-primary">AES-256-GCM</span> encrypted{' '}
+                  <span className="text-text-primary">HttpOnly</span> challenge cookie (
+                  <span className="text-text-primary">nothing_otp_flow</span>) preserves login state
+                  until verification completes.
                 </p>
               </div>
 
@@ -236,8 +243,10 @@ export function EssentialWebPrivacyView({ onBack }: EssentialWebPrivacyViewProps
                 </h3>
                 <p className="mt-1.5 font-body-sm text-body-sm leading-relaxed text-text-secondary">
                   We never set analytics, advertising, fingerprinting, or cross-site behavioral
-                  cookies. Logging out immediately invalidates and clears{' '}
-                  <span className="text-text-primary">nothing_session</span> from your browser.
+                  cookies, so no cookie consent banner is required. Logging out immediately
+                  invalidates and clears both{' '}
+                  <span className="text-text-primary">nothing_session</span> and{' '}
+                  <span className="text-text-primary">nothing_otp_flow</span> from your browser.
                 </p>
               </div>
             </div>
@@ -325,9 +334,11 @@ export function EssentialWebPrivacyView({ onBack }: EssentialWebPrivacyViewProps
                       verified
                     </span>
                     <span>
-                      Same-origin verification on mutating API routes and strict{' '}
-                      <span className="text-text-primary">http/https</span> URL sanitization before
-                      rendering clickable links.
+                      Same-origin verification on mutating API routes, production{' '}
+                      <span className="text-text-primary">Strict-Transport-Security</span> (HSTS),{' '}
+                      <span className="text-text-primary">Cache-Control: no-store</span> on auth
+                      endpoints, and strict <span className="text-text-primary">http/https</span>{' '}
+                      URL sanitization before rendering clickable links.
                     </span>
                   </li>
                 </ul>
