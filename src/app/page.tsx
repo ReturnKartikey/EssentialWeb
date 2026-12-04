@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { SyncProvider, useSync } from '@/components/SyncProvider';
 import { WorkspaceHeader } from '@/components/WorkspaceHeader';
 import { FloatingDock } from '@/components/FloatingDock';
@@ -21,6 +21,7 @@ import { CreateNoteModal } from '@/components/CreateNoteModal';
 import { CreateTaskModal } from '@/components/CreateTaskModal';
 import { AddToCollectionSheet } from '@/components/AddToCollectionSheet';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import type { LibraryFilterKey, SortOrder } from '@/lib/formatters';
 import {
   parseWorkspaceUrl,
   serializeWorkspaceView,
@@ -84,6 +85,13 @@ function EssentialWorkspace() {
     const saved = window.localStorage.getItem(FILTERS_STORAGE_KEY);
     return saved === null ? true : saved === 'true';
   });
+  const [libraryFilter, setLibraryFilter] = useState<LibraryFilterKey>('ALL');
+  const [libraryTag, setLibraryTag] = useState<string | null>(null);
+  const [librarySortOrder, setLibrarySortOrder] = useState<SortOrder>('newest');
+
+  const savedScrollByUrlRef = useRef<Map<string, number>>(new Map());
+  const pendingScrollRestoreRef = useRef<number | null>(null);
+  const pendingScrollResetRef = useRef(false);
 
   const toggleFilters = () => {
     setFiltersEnabled((prev) => {
@@ -110,6 +118,14 @@ function EssentialWorkspace() {
 
     const onPopState = () => {
       const parsed = parseWorkspaceUrl(window.location.search);
+      const targetUrl = serializeWorkspaceView(parsed);
+      const savedY = savedScrollByUrlRef.current.get(targetUrl);
+      if (savedY !== undefined) {
+        pendingScrollRestoreRef.current = savedY;
+        pendingScrollResetRef.current = false;
+      } else {
+        pendingScrollRestoreRef.current = null;
+      }
       setView(parsed);
       setSelectionMode(false);
       setSelectedIds(new Set());
@@ -123,24 +139,42 @@ function EssentialWorkspace() {
     };
   }, []);
 
-  const navigateTo = useCallback((nextView: ActiveView, replace = false) => {
-    setView(nextView);
-    if (nextView.type !== 'library') {
-      setSelectionMode(false);
-      setSelectedIds(new Set());
-    }
+  const saveCurrentScroll = useCallback((currentView: ActiveView) => {
     if (typeof window !== 'undefined') {
-      const nextUrl = serializeWorkspaceView(nextView);
-      const currentUrl = `${window.location.pathname}${window.location.search}`;
-      if (nextUrl !== currentUrl) {
-        if (replace) {
-          window.history.replaceState({ essentialView: nextView }, '', nextUrl);
-        } else {
-          window.history.pushState({ essentialView: nextView }, '', nextUrl);
-        }
-      }
+      savedScrollByUrlRef.current.set(serializeWorkspaceView(currentView), window.scrollY);
     }
   }, []);
+
+  const navigateTo = useCallback(
+    (nextView: ActiveView, options?: { replace?: boolean; restoreScroll?: boolean }) => {
+      const nextUrl = serializeWorkspaceView(nextView);
+      if (options?.restoreScroll) {
+        const savedY = savedScrollByUrlRef.current.get(nextUrl);
+        pendingScrollRestoreRef.current = savedY ?? 0;
+        pendingScrollResetRef.current = false;
+      } else {
+        pendingScrollRestoreRef.current = null;
+        pendingScrollResetRef.current = true;
+      }
+
+      setView(nextView);
+      if (nextView.type !== 'library') {
+        setSelectionMode(false);
+        setSelectedIds(new Set());
+      }
+      if (typeof window !== 'undefined') {
+        const currentUrl = `${window.location.pathname}${window.location.search}`;
+        if (nextUrl !== currentUrl) {
+          if (options?.replace) {
+            window.history.replaceState({ essentialView: nextView }, '', nextUrl);
+          } else {
+            window.history.pushState({ essentialView: nextView }, '', nextUrl);
+          }
+        }
+      }
+    },
+    []
+  );
 
   // Global keyboard shortcuts (⌘K / / -> Search, N -> New Capture, T -> New Task)
   useEffect(() => {
@@ -177,7 +211,31 @@ function EssentialWorkspace() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [captureOpen, taskModalState.open]);
 
-  if (authLoading || (!user && cards.length === 0)) {
+  const viewTransitionKey =
+    view.type === 'note'
+      ? `note:${view.cardId}`
+      : view.type === 'collection'
+        ? `collection:${view.collectionId}`
+        : view.type;
+  const isWorkspaceReady = !authLoading && (Boolean(user) || cards.length > 0);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !isWorkspaceReady) return;
+    if (pendingScrollRestoreRef.current !== null) {
+      const targetY = pendingScrollRestoreRef.current;
+      pendingScrollRestoreRef.current = null;
+      const raf = window.requestAnimationFrame(() => {
+        window.scrollTo({ top: targetY, behavior: 'auto' });
+      });
+      return () => window.cancelAnimationFrame(raf);
+    }
+    if (pendingScrollResetRef.current) {
+      pendingScrollResetRef.current = false;
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
+  }, [viewTransitionKey, isWorkspaceReady]);
+
+  if (!isWorkspaceReady) {
     return (
       <main className="min-h-screen bg-canvas">
         <WorkspaceSkeleton />
@@ -186,6 +244,7 @@ function EssentialWorkspace() {
   }
 
   const openNote = (cardId: string) => {
+    saveCurrentScroll(view);
     navigateTo({ type: 'note', cardId, returnTo: view });
   };
 
@@ -201,12 +260,6 @@ function EssentialWorkspace() {
   const dockTab =
     view.type === 'for_you' ? 'for_you' : view.type === 'library' ? 'library' : 'other';
   const showPrimaryChrome = view.type === 'library' || view.type === 'for_you';
-  const viewTransitionKey =
-    view.type === 'note'
-      ? `note:${view.cardId}`
-      : view.type === 'collection'
-        ? `collection:${view.collectionId}`
-        : view.type;
 
   return (
     <div className="min-h-screen bg-canvas text-ink-primary">
@@ -227,6 +280,12 @@ function EssentialWorkspace() {
           {view.type === 'library' && (
           <LibraryView
             filtersEnabled={filtersEnabled}
+            activeFilter={libraryFilter}
+            selectedTag={libraryTag}
+            sortOrder={librarySortOrder}
+            onChangeFilter={setLibraryFilter}
+            onChangeSelectedTag={setLibraryTag}
+            onChangeSortOrder={setLibrarySortOrder}
             selectionMode={selectionMode}
             selectedIds={selectedIds}
             onToggleSelect={toggleSelectCard}
@@ -235,7 +294,10 @@ function EssentialWorkspace() {
               setSelectionMode(false);
             }}
             onOpenNote={openNote}
-            onOpenCollection={(collectionId) => navigateTo({ type: 'collection', collectionId })}
+            onOpenCollection={(collectionId) => {
+              saveCurrentScroll(view);
+              navigateTo({ type: 'collection', collectionId });
+            }}
             onOpenAddToCollection={(cardIds) =>
               setCollectionSheetState({ open: true, cardIds, targetCollectionId: null })
             }
@@ -249,13 +311,16 @@ function EssentialWorkspace() {
             onOpenNote={openNote}
             onOpenEvents={() => navigateTo({ type: 'events' })}
             onOpenCreateTask={() => setTaskModalState({ open: true, defaultIsEvent: false })}
-            onOpenCollection={(collectionId) => navigateTo({ type: 'collection', collectionId })}
+            onOpenCollection={(collectionId) => {
+              saveCurrentScroll(view);
+              navigateTo({ type: 'collection', collectionId });
+            }}
           />
         )}
 
         {view.type === 'events' && (
           <EventsView
-            onBack={() => navigateTo({ type: 'for_you' })}
+            onBack={() => navigateTo({ type: 'for_you' }, { restoreScroll: true })}
             onOpenNote={openNote}
             onCreateEvent={() => setTaskModalState({ open: true, defaultIsEvent: true })}
           />
@@ -264,7 +329,7 @@ function EssentialWorkspace() {
         {view.type === 'collection' && (
           <CollectionDetailView
             collectionId={view.collectionId}
-            onBack={() => navigateTo({ type: 'library' })}
+            onBack={() => navigateTo({ type: 'library' }, { restoreScroll: true })}
             onOpenNote={openNote}
             onOpenAddItemsModal={() =>
               setCollectionSheetState({
@@ -279,7 +344,7 @@ function EssentialWorkspace() {
         {view.type === 'note' && (
           <NoteDetailView
             cardId={view.cardId}
-            onBack={() => navigateTo(view.returnTo || { type: 'library' })}
+            onBack={() => navigateTo(view.returnTo || { type: 'library' }, { restoreScroll: true })}
             onOpenCollection={(collectionId) => navigateTo({ type: 'collection', collectionId })}
             onOpenAddToCollection={(cid) =>
               setCollectionSheetState({
@@ -329,7 +394,6 @@ function EssentialWorkspace() {
             onOpenTrash={() => navigateTo({ type: 'trash' })}
             onOpenEvents={() => navigateTo({ type: 'events' })}
             onOpenTasks={() => navigateTo({ type: 'for_you' })}
-            onOpenNote={openNote}
           />
         )}
 

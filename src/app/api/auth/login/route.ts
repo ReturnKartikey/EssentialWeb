@@ -13,13 +13,37 @@ import {
   decryptOpaquePayload,
   encryptOpaquePayload,
   isHttpsConnection,
+  OTP_FLOW_COOKIE,
   toSafeNothingUser,
 } from '@/lib/session';
 import { redactSensitiveTokens, verifySameOrigin } from '@/lib/security';
 import { checkRateLimit } from '@/lib/rate-limit';
 import type { NothingUser } from '@/types';
 
-const OTP_FLOW_COOKIE = 'nothing_otp_flow';
+const DUMMY_EMAIL = 'a@gmail.com';
+const DUMMY_PASSWORD = 'a';
+const DUMMY_OTP = '111111';
+const DUMMY_OTP_SESSION_ID = 'dummy-otp-session';
+
+function isDemoLoginAllowed(): boolean {
+  return process.env.ALLOW_DEMO_LOGIN === 'true' || process.env.NODE_ENV !== 'production';
+}
+
+function buildLocalDemoUser(): NothingUser {
+  return {
+    uuid: 'demo-local-user',
+    email: 'kartik@nothing.tech',
+    userName: 'Kartik',
+    nickName: 'Kartik',
+    handle: 'kartik.nothing',
+    bio: 'Exploring monochrome hardware semantics and calm ambient spatial notes.',
+    deviceLabel: 'Phone (3a) Pro • Primary',
+    country: 'IN',
+    token: 'DEMO_MODE',
+    isDemo: true,
+    joinedAt: 'October 2024',
+  };
+}
 
 export const runtime = 'nodejs';
 
@@ -54,7 +78,7 @@ function getClientIp(req: NextRequest): string {
   return req.headers.get('x-real-ip')?.trim() || 'local';
 }
 
-export async function POST(req: NextRequest) {
+async function handleLogin(req: NextRequest): Promise<NextResponse> {
   if (!verifySameOrigin(req)) {
     return NextResponse.json(
       { success: false, error: 'Cross-site request rejected' },
@@ -74,28 +98,17 @@ export async function POST(req: NextRequest) {
 
   try {
     const action = typeof body.action === 'string' ? body.action : undefined;
+    const demoAllowed = isDemoLoginAllowed();
 
     // 1. Isolated Demo Mode (strictly gated in deployed builds unless ALLOW_DEMO_LOGIN=true)
     if (action === 'demo' || body.demo === true) {
-      if (process.env.ALLOW_DEMO_LOGIN !== 'true' && process.env.NODE_ENV === 'production') {
+      if (!demoAllowed) {
         return NextResponse.json(
           { success: false, error: 'Demo mode is disabled in this deployment.' },
           { status: 403 }
         );
       }
-      const demoUser: NothingUser = {
-        uuid: 'demo-local-user',
-        email: 'kartik@nothing.tech',
-        userName: 'Kartik',
-        nickName: 'Kartik',
-        handle: 'kartik.nothing',
-        bio: 'Exploring monochrome hardware semantics and calm ambient spatial notes.',
-        deviceLabel: 'Phone (3a) Pro • Primary',
-        country: 'IN',
-        token: 'DEMO_MODE',
-        isDemo: true,
-        joinedAt: 'October 2024',
-      };
+      const demoUser = buildLocalDemoUser();
       await createSession(demoUser);
       return NextResponse.json({
         success: true,
@@ -128,6 +141,22 @@ export async function POST(req: NextRequest) {
           },
           { status: 429, headers: { 'Retry-After': String(otpLimit.retryAfterSeconds) } }
         );
+      }
+
+      if (demoAllowed && sessionId === DUMMY_OTP_SESSION_ID) {
+        if (code !== DUMMY_OTP) {
+          return NextResponse.json(
+            { success: false, error: 'Incorrect verification code. Please check the 6-digit code in your email.' },
+            { status: 401 }
+          );
+        }
+        const dummyUser = buildLocalDemoUser();
+        await createSession(dummyUser);
+        return NextResponse.json({
+          success: true,
+          status: 'SUCCESS',
+          user: toSafeNothingUser(dummyUser),
+        });
       }
 
       restoreOtpSessionFromCookie(req, sessionId);
@@ -165,6 +194,13 @@ export async function POST(req: NextRequest) {
           },
           { status: 429, headers: { 'Retry-After': String(resendLimit.retryAfterSeconds) } }
         );
+      }
+
+      if (demoAllowed && sessionId === DUMMY_OTP_SESSION_ID) {
+        return NextResponse.json({
+          success: true,
+          cooldownAt: Date.now() + 60000,
+        });
       }
 
       restoreOtpSessionFromCookie(req, sessionId);
@@ -220,6 +256,22 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    if (demoAllowed && email.toLowerCase() === DUMMY_EMAIL) {
+      if ((password ?? '') !== DUMMY_PASSWORD) {
+        return NextResponse.json(
+          { success: false, error: 'Incorrect password for Nothing Account.' },
+          { status: 401 }
+        );
+      }
+      return NextResponse.json({
+        success: true,
+        status: 'OTP_REQUIRED',
+        sessionId: DUMMY_OTP_SESSION_ID,
+        maskedEmail: DUMMY_EMAIL,
+        cooldownAt: Date.now() + 60000,
+      });
+    }
+
     const result = await startNothingEmailLogin(email, password);
     if (result.status === 'SUCCESS') {
       await createSession(result.user);
@@ -248,4 +300,10 @@ export async function POST(req: NextRequest) {
       : 500;
     return NextResponse.json({ success: false, error: safeMsg }, { status });
   }
+}
+
+export async function POST(req: NextRequest) {
+  const res = await handleLogin(req);
+  res.headers.set('Cache-Control', 'no-store');
+  return res;
 }

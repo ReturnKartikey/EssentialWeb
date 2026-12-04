@@ -1,5 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { deleteSession, getSession } from '@/lib/session';
+import {
+  deleteSession,
+  getSession,
+  isHttpsConnection,
+  OTP_FLOW_COOKIE,
+} from '@/lib/session';
 import { clearUserStorage } from '@/lib/storage';
 import { verifySameOrigin } from '@/lib/security';
 
@@ -20,5 +25,14 @@ export async function POST(req: NextRequest) {
     await clearUserStorage(session.uuid);
   }
 
-  return NextResponse.json({ success: true });
+  const secure = await isHttpsConnection();
+  const res = NextResponse.json({ success: true }, { headers: { 'Cache-Control': 'no-store' } });
+  res.cookies.set(OTP_FLOW_COOKIE, '', {
+    httpOnly: true,
+    secure,
+    maxAge: 0,
+    sameSite: 'lax',
+    path: '/',
+  });
+  return res;
 }

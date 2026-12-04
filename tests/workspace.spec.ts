@@ -62,11 +62,10 @@ test.describe('Essential Space Workspace E2E Flows', () => {
     await expect(page.getByText('Cloud sync')).toBeVisible();
     await expect(page.getByRole('button', { name: /Trash & cleanup/i })).toBeVisible();
 
-    // 5. Open Settings & check Pending Sync Queue + Part 2 Export/Reminders + Audio Cache
+    // 5. Open Settings & check Export/Reminders + Audio Cache
     await page.getByRole('button', { name: /Settings & Sync/i }).click();
     await expect(page).toHaveURL(/\?view=settings/);
-    await expect(page.getByText('PENDING SYNC QUEUE')).toBeVisible();
-    await expect(page.getByText(/All local changes are synchronized/i)).toBeVisible();
+    await expect(page.getByText('SYNC & STORAGE')).toBeVisible();
     await expect(page.getByText('EXPORT & REMINDERS')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Markdown (.md)' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'JSON (.json)' })).toBeVisible();
@@ -104,13 +103,25 @@ test.describe('Essential Space Workspace E2E Flows', () => {
     await page.getByRole('button', { name: 'Back to Library' }).click();
     await expect(page).toHaveURL(/\/$/);
 
-    // 9. Rich AI Insights (MAIN THEMES) & Share / Re-analyze AI in Note Detail
+    // 9. Preserve active Library filter + scroll position across NoteDetailView round-trip
+    await page.getByRole('tab', { name: /Notes/i }).click();
+    await expect(page.getByRole('tab', { name: /Notes/i })).toHaveAttribute('aria-selected', 'true');
     await page.getByText('Spatial Grid & Dot-Matrix Semantics').first().click();
     await expect(page.getByText('MAIN THEMES')).toBeVisible();
     await expect(page.getByText('Motion Curves')).toBeVisible();
     await expect(page.getByRole('button', { name: /Re-analyze AI/i })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Share capture' })).toBeVisible();
     await page.getByRole('button', { name: 'Back to list' }).click();
+    await expect(page.getByRole('tab', { name: /Notes/i })).toHaveAttribute('aria-selected', 'true');
+
+    // Return to All and verify scroll position restores via requestAnimationFrame on Back
+    await page.getByRole('tab', { name: /^All$/i }).click();
+    await page.evaluate(() => window.scrollTo(0, 280));
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThanOrEqual(200);
+    await page.getByText('Spatial Grid & Dot-Matrix Semantics').first().click();
+    await expect(page.getByText('MAIN THEMES')).toBeVisible();
+    await page.getByRole('button', { name: 'Back to list' }).click();
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThanOrEqual(200);
 
     // 10. Optimistic Capture closes immediately and appears in Library
     await topCaptureBtn.click();

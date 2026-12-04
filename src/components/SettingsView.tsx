@@ -27,7 +27,6 @@ interface SettingsViewProps {
   onOpenTrash: () => void;
   onOpenEvents: () => void;
   onOpenTasks: () => void;
-  onOpenNote: (cardId: string) => void;
 }
 
 export function SettingsView({
@@ -38,7 +37,6 @@ export function SettingsView({
   onOpenTrash,
   onOpenEvents,
   onOpenTasks,
-  onOpenNote,
 }: SettingsViewProps) {
   const {
     user,
@@ -47,14 +45,10 @@ export function SettingsView({
     syncState,
     lastSyncTime,
     pendingCount,
-    syncQueue,
-    conflictCards,
     syncIntervalMs,
     setSyncIntervalMs,
     syncNow,
     precacheAllMedia,
-    retryQueueItem,
-    discardQueueItem,
     remindersEnabled,
     toggleEventReminders,
     logout,
@@ -62,7 +56,6 @@ export function SettingsView({
 
   const [mediaStats, setMediaStats] = useState({ count: 0, totalBytes: 0 });
   const [confirmSignOut, setConfirmSignOut] = useState(false);
-  const [nowTs, setNowTs] = useState(() => Date.now());
   const [precaching, setPrecaching] = useState(false);
   const [precacheStatus, setPrecacheStatus] = useState<string | null>(null);
   const [reminderNotice, setReminderNotice] = useState<string | null>(null);
@@ -75,15 +68,6 @@ export function SettingsView({
   useEffect(() => {
     void getMediaCacheStats().then(setMediaStats);
   }, [cards.length]);
-
-  useEffect(() => {
-    const hasPendingCooldown = syncQueue.some(
-      (item) => item.nextRetryAt && item.nextRetryAt > Date.now()
-    );
-    if (!hasPendingCooldown) return;
-    const id = window.setInterval(() => setNowTs(Date.now()), 1000);
-    return () => window.clearInterval(id);
-  }, [syncQueue]);
 
   const displayName = resolveUserDisplayName(user, 'User');
 
@@ -261,135 +245,6 @@ export function SettingsView({
                 <span className="material-symbols-outlined text-[18px]">chevron_right</span>
               </div>
             </button>
-          </div>
-        </div>
-
-        {/* PENDING SYNC QUEUE & CONFLICT INSPECTOR */}
-        <div>
-          <div className="mb-space-sm flex items-center justify-between px-2">
-            <p className="font-section-label text-section-label uppercase text-text-secondary">
-              PENDING SYNC QUEUE
-            </p>
-            <span className="font-meta-mono text-badge-mono text-text-secondary tabular-nums">
-              {syncQueue.length} queued{conflictCards.length > 0 ? ` · ${conflictCards.length} conflict` : ''}
-            </span>
-          </div>
-
-          <div className="rounded-[28px] bg-surface-card divide-y divide-surface-subtle">
-            {conflictCards.length > 0 && (
-              <div className="flex flex-wrap items-center justify-between gap-3 bg-surface-subtle/40 px-space-lg py-3.5">
-                <div className="flex items-center gap-2.5">
-                  <span className="h-2 w-2 rounded-full bg-accent-red" />
-                  <p className="font-body-sm text-body-sm text-text-primary">
-                    {conflictCards.length} item{conflictCards.length > 1 ? 's have' : ' has'} conflicting edits between web and Nothing Phone.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => onOpenNote(conflictCards[0].cardId)}
-                  className="essential-focus rounded-full bg-text-primary px-3.5 py-1 font-label-btn text-xs text-on-primary"
-                >
-                  Inspect conflict
-                </button>
-              </div>
-            )}
-
-            {syncQueue.length === 0 ? (
-              <div className="flex items-center justify-between px-space-lg py-4">
-                <span className="font-body-sm text-body-sm text-text-secondary">
-                  All local changes are synchronized with Nothing Cloud.
-                </span>
-                <span className="font-meta-mono text-badge-mono text-text-tertiary">IDLE</span>
-              </div>
-            ) : (
-              syncQueue.map((item) => {
-                const matchingCard = cards.find((c) => c.cardId === item.entityId);
-                const matchingCol = collections.find((c) => c.collectionId === item.entityId);
-                const itemLabel =
-                  matchingCard?.title ||
-                  matchingCol?.name ||
-                  item.payload?.card?.title ||
-                  item.payload?.name ||
-                  item.entityId.slice(0, 12);
-                const isConflict = item.lastError?.startsWith('CONFLICT:');
-                const retryWaitSec =
-                  item.nextRetryAt && item.nextRetryAt > nowTs
-                    ? Math.ceil((item.nextRetryAt - nowTs) / 1000)
-                    : 0;
-
-                return (
-                  <div
-                    key={item.id}
-                    className="flex flex-wrap items-center justify-between gap-3 px-space-lg py-4"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="rounded-full bg-surface-subtle px-2.5 py-0.5 font-meta-mono text-badge-mono text-text-primary">
-                          {item.action}
-                        </span>
-                        <span
-                          className={`font-meta-mono text-badge-mono uppercase ${
-                            isConflict || item.status === 'failed'
-                              ? 'text-accent-red'
-                              : 'text-text-secondary'
-                          }`}
-                        >
-                          {item.status}
-                        </span>
-                        <span className="font-meta-mono text-meta-mono text-text-tertiary tabular-nums">
-                          Retries: {item.retries}
-                        </span>
-                        {retryWaitSec > 0 && (
-                          <span className="font-meta-mono text-meta-mono text-text-secondary tabular-nums">
-                            · Next retry in {retryWaitSec}s
-                          </span>
-                        )}
-                      </div>
-
-                      <p className="mt-1.5 truncate font-body-md text-body-md font-medium text-text-primary">
-                        {itemLabel}
-                      </p>
-
-                      {item.lastError && (
-                        <p className="mt-1 break-words font-meta-mono text-meta-mono text-accent-red">
-                          {item.lastError}
-                        </p>
-                      )}
-                    </div>
-
-                    <div className="flex shrink-0 items-center gap-2">
-                      {isConflict && matchingCard ? (
-                        <button
-                          type="button"
-                          onClick={() => onOpenNote(matchingCard.cardId)}
-                          className="essential-focus rounded-full bg-text-primary px-3.5 py-1.5 font-label-btn text-xs text-on-primary"
-                        >
-                          Inspect
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={item.status === 'processing'}
-                          onClick={() => void retryQueueItem(item.id)}
-                          aria-label={`Retry queued ${item.action}`}
-                          className="essential-focus rounded-full bg-surface-subtle px-3.5 py-1.5 font-label-btn text-xs text-text-primary transition-colors hover:bg-text-primary hover:text-on-primary disabled:opacity-45"
-                        >
-                          Retry
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => void discardQueueItem(item.id)}
-                        aria-label={`Discard queued ${item.action}`}
-                        className="essential-focus rounded-full bg-surface-subtle px-3.5 py-1.5 font-label-btn text-xs text-text-secondary transition-colors hover:bg-accent-red/15 hover:text-accent-red"
-                      >
-                        Discard
-                      </button>
-                    </div>
-                  </div>
-                );
-              })
-            )}
           </div>
         </div>
 

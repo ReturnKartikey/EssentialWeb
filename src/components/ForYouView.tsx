@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useSync } from '@/components/SyncProvider';
 import { MediaPreview } from '@/components/MediaPreview';
 import {
@@ -60,6 +60,52 @@ export function ForYouView({
 
   const [showCompleted, setShowCompleted] = useState(false);
   const [recommendations, setRecommendations] = useState<ForYouRecommendation[]>([]);
+  const [completingTaskKeys, setCompletingTaskKeys] = useState<Set<string>>(() => new Set());
+  const completeTimersRef = useRef<Map<string, number>>(new Map());
+
+  useEffect(() => {
+    const timers = completeTimersRef.current;
+    return () => {
+      for (const id of timers.values()) {
+        window.clearTimeout(id);
+      }
+      timers.clear();
+    };
+  }, []);
+
+  const handleTaskToggleWithDelay = (cardId: string, eventId: string) => {
+    const key = `${cardId}:${eventId}`;
+    const existingTimer = completeTimersRef.current.get(key);
+
+    if (existingTimer !== undefined) {
+      window.clearTimeout(existingTimer);
+      completeTimersRef.current.delete(key);
+      setCompletingTaskKeys((prev) => {
+        const next = new Set(prev);
+        next.delete(key);
+        return next;
+      });
+      return;
+    }
+
+    setCompletingTaskKeys((prev) => {
+      const next = new Set(prev);
+      next.add(key);
+      return next;
+    });
+
+    const timerId = window.setTimeout(() => {
+      completeTimersRef.current.delete(key);
+      setCompletingTaskKeys((prev) => {
+        const next = new Set(prev);
+        next.delete(key);
+        return next;
+      });
+      void toggleTodo(cardId, eventId);
+    }, 2500);
+
+    completeTimersRef.current.set(key, timerId);
+  };
 
   useEffect(() => {
     let active = true;
@@ -231,38 +277,79 @@ export function ForYouView({
             ) : (
               openTasks.map(({ event, card }) => {
                 const urgent = isUrgentTimestamp(event.time);
+                const key = `${card.cardId}:${event.eventId}`;
+                const isCompleting = completingTaskKeys.has(key);
                 return (
                   <div
                     key={`${card.cardId}-${event.eventId}`}
-                    className="group flex items-start gap-space-md"
+                    className={`group flex items-start justify-between gap-space-sm transition-opacity duration-200 ${
+                      isCompleting ? 'opacity-65' : 'opacity-100'
+                    }`}
                   >
                     <button
                       type="button"
-                      onClick={() => void toggleTodo(card.cardId, event.eventId)}
-                      aria-label={`Complete task: ${event.title}`}
-                      style={{ boxShadow: 'inset 0 0 0 1.5px #636366' }}
-                      className="essential-focus mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-[6px] bg-transparent transition-colors hover:bg-surface-subtle"
-                    />
-
-                    <div className="flex min-w-0 flex-col">
-                      <button
-                        type="button"
-                        onClick={() => onOpenNote(card.cardId)}
-                        className="essential-focus text-left font-body-lg text-body-lg text-text-primary transition-colors group-hover:text-primary"
+                      onClick={() => handleTaskToggleWithDelay(card.cardId, event.eventId)}
+                      aria-pressed={isCompleting}
+                      aria-label={
+                        isCompleting
+                          ? `Undo completing task: ${event.title}`
+                          : `Complete task: ${event.title}`
+                      }
+                      className="essential-focus flex min-w-0 flex-1 items-start gap-space-md rounded-[12px] text-left transition-transform active:scale-[0.99]"
+                    >
+                      <span
+                        aria-hidden="true"
+                        style={isCompleting ? undefined : { boxShadow: 'inset 0 0 0 1.5px #636366' }}
+                        className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-[6px] transition-colors duration-150 ${
+                          isCompleting
+                            ? 'bg-text-primary text-surface-container-lowest'
+                            : 'bg-transparent group-hover:bg-surface-subtle'
+                        }`}
                       >
-                        {event.title}
-                      </button>
+                        {isCompleting && (
+                          <span className="material-symbols-outlined text-[14px] font-bold">
+                            check
+                          </span>
+                        )}
+                      </span>
 
-                      {event.time && (
+                      <span className="flex min-w-0 flex-col">
                         <span
-                          className={`mt-0.5 font-meta-mono text-meta-mono tabular-nums ${
-                            urgent ? 'text-accent-red' : 'text-text-secondary'
+                          className={`font-body-lg text-body-lg transition-colors ${
+                            isCompleting
+                              ? 'text-text-secondary line-through'
+                              : 'text-text-primary group-hover:text-primary'
                           }`}
                         >
-                          {formatDetailedTimestamp(event.time)}
+                          {event.title}
                         </span>
-                      )}
-                    </div>
+
+                        {event.time && (
+                          <span
+                            className={`mt-0.5 font-meta-mono text-meta-mono tabular-nums ${
+                              isCompleting
+                                ? 'text-text-tertiary'
+                                : urgent
+                                  ? 'text-accent-red'
+                                  : 'text-text-secondary'
+                            }`}
+                          >
+                            {formatDetailedTimestamp(event.time)}
+                          </span>
+                        )}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => onOpenNote(card.cardId)}
+                      aria-label={`Open source note for ${event.title}`}
+                      className="essential-focus mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-text-tertiary opacity-60 transition-colors hover:bg-surface-subtle hover:text-text-primary hover:opacity-100"
+                    >
+                      <span className="material-symbols-outlined text-[16px]">
+                        chevron_right
+                      </span>
+                    </button>
                   </div>
                 );
               })

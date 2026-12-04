@@ -60,6 +60,10 @@ test.describe('API Route Security, Auth & SSRF/CSRF Invariants', () => {
         data: { action: 'demo' },
       });
       expect(loginRes.status()).toBe(200);
+      expect(loginRes.headers()['cache-control']).toBe('no-store');
+      expect(loginRes.headers()['strict-transport-security']).toBe(
+        'max-age=31536000; includeSubDomains'
+      );
       const loginJson = await loginRes.json();
       expect(loginJson.success).toBe(true);
       expect(loginJson.user.isDemo).toBe(true);
@@ -95,10 +99,19 @@ test.describe('API Route Security, Auth & SSRF/CSRF Invariants', () => {
       // Refresh in demo succeeds cleanly without external calls
       const refreshRes = await ctx.post('/api/auth/refresh');
       expect(refreshRes.status()).toBe(200);
+      expect(refreshRes.headers()['cache-control']).toBe('no-store');
 
-      // Logout clears session
+      // Logout clears session and any stale OTP flow cookie
       const logoutRes = await ctx.post('/api/auth/logout');
       expect(logoutRes.status()).toBe(200);
+      expect(logoutRes.headers()['cache-control']).toBe('no-store');
+      const logoutCookies = logoutRes
+        .headersArray()
+        .filter((h) => h.name.toLowerCase() === 'set-cookie')
+        .map((h) => h.value)
+        .join('\n');
+      expect(logoutCookies).toContain('nothing_session=;');
+      expect(logoutCookies).toContain('nothing_otp_flow=;');
 
       const afterLogout = await ctx.get('/api/auth/session');
       expect(afterLogout.status()).toBe(401);
@@ -168,6 +181,45 @@ test.describe('API Route Security, Auth & SSRF/CSRF Invariants', () => {
         const res = await ctx.get(`/api/link-preview?url=${encodeURIComponent(target)}`);
         expect(res.status(), `Expected 400 SSRF block for ${target}`).toBe(400);
       }
+    } finally {
+      await ctx.dispose();
+    }
+  });
+
+  test('dummy reviewer login a@gmail.com / a / OTP 111111 creates isolated demo session', async ({
+    playwright,
+    baseURL,
+  }) => {
+    const ctx = await playwright.request.newContext({
+      baseURL,
+      extraHTTPHeaders: { Origin: baseURL! },
+    });
+
+    try {
+      const badPwd = await ctx.post('/api/auth/login', {
+        data: { email: 'a@gmail.com', password: 'wrong' },
+      });
+      expect(badPwd.status()).toBe(401);
+
+      const start = await ctx.post('/api/auth/login', {
+        data: { email: 'a@gmail.com', password: 'a' },
+      });
+      expect(start.status()).toBe(200);
+      const startJson = await start.json();
+      expect(startJson.status).toBe('OTP_REQUIRED');
+
+      const badOtp = await ctx.post('/api/auth/login', {
+        data: { action: 'verify_otp', sessionId: startJson.sessionId, code: '000000' },
+      });
+      expect(badOtp.status()).toBe(401);
+
+      const okOtp = await ctx.post('/api/auth/login', {
+        data: { action: 'verify_otp', sessionId: startJson.sessionId, code: '111111' },
+      });
+      expect(okOtp.status()).toBe(200);
+      const okJson = await okOtp.json();
+      expect(okJson.status).toBe('SUCCESS');
+      expect(okJson.user.isDemo).toBe(true);
     } finally {
       await ctx.dispose();
     }

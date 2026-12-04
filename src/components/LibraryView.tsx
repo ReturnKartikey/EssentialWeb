@@ -14,6 +14,12 @@ import {
 
 interface LibraryViewProps {
   filtersEnabled: boolean;
+  activeFilter: LibraryFilterKey;
+  selectedTag: string | null;
+  sortOrder: SortOrder;
+  onChangeFilter: (filter: LibraryFilterKey) => void;
+  onChangeSelectedTag: React.Dispatch<React.SetStateAction<string | null>>;
+  onChangeSortOrder: (sort: SortOrder) => void;
   selectionMode: boolean;
   selectedIds: Set<string>;
   onToggleSelect: (cardId: string) => void;
@@ -37,6 +43,12 @@ const FILTER_DEFS: Array<{ key: LibraryFilterKey; label: string }> = [
 
 export function LibraryView({
   filtersEnabled,
+  activeFilter,
+  selectedTag,
+  sortOrder,
+  onChangeFilter,
+  onChangeSelectedTag,
+  onChangeSortOrder,
   selectionMode,
   selectedIds,
   onToggleSelect,
@@ -49,9 +61,6 @@ export function LibraryView({
 }: LibraryViewProps) {
   const { cards, collections, toggleTodo, createCollection } = useSync();
 
-  const [activeFilter, setActiveFilter] = useState<LibraryFilterKey>('ALL');
-  const [selectedTag, setSelectedTag] = useState<string | null>(null);
-  const [sortOrder, setSortOrder] = useState<SortOrder>('newest');
   const [showNewCollection, setShowNewCollection] = useState(false);
   const [newColName, setNewColName] = useState('');
   const [creatingCol, setCreatingCol] = useState(false);
@@ -251,7 +260,7 @@ export function LibraryView({
 
             <SortMenu
               value={sortOrder}
-              onChange={setSortOrder}
+              onChange={onChangeSortOrder}
               ariaLabel="Sort captures"
               size="sm"
             />
@@ -278,8 +287,8 @@ export function LibraryView({
                     role="tab"
                     aria-selected={isActive}
                     onClick={() => {
-                      setActiveFilter(f.key);
-                      if (f.key === 'ALL') setSelectedTag(null);
+                      onChangeFilter(f.key);
+                      if (f.key === 'ALL') onChangeSelectedTag(null);
                     }}
                     className={`essential-focus flex h-10 shrink-0 items-center justify-center rounded-full px-space-md font-label-btn text-label-btn transition-colors ${
                       isActive
@@ -316,7 +325,7 @@ export function LibraryView({
                         role="tab"
                         aria-selected={isTagActive}
                         onClick={() =>
-                          setSelectedTag((prev) => (prev === tag.key ? null : tag.key))
+                          onChangeSelectedTag((prev) => (prev === tag.key ? null : tag.key))
                         }
                         className={`essential-focus flex h-10 shrink-0 items-center justify-center rounded-full px-space-md font-label-btn text-label-btn transition-colors ${
                           isTagActive

@@ -59,9 +59,9 @@
   --spacing-gutter: 1.5rem;
   --spacing-margin: 3rem;
 
-  --font-headline-xl: NType82Headline, NType82, var(--font-space-grotesk), "Space Grotesk", sans-serif;
-  --font-headline-xl-mobile: NType82Headline, NType82, var(--font-space-grotesk), "Space Grotesk", sans-serif;
-  --font-headline-lg: NType82Headline, NType82, var(--font-space-grotesk), "Space Grotesk", sans-serif;
+  --font-headline-xl: NType82, var(--font-space-grotesk), "Space Grotesk", sans-serif;
+  --font-headline-xl-mobile: NType82, var(--font-space-grotesk), "Space Grotesk", sans-serif;
+  --font-headline-lg: NType82, var(--font-space-grotesk), "Space Grotesk", sans-serif;
   --font-display-serif: var(--font-newsreader), Newsreader, serif;
   --font-section-label: "Helvetica Neue", var(--font-inter), Inter, Roboto, sans-serif;
   --font-body-lg: "Helvetica Neue", var(--font-inter), Inter, Roboto, sans-serif;
@@ -70,13 +70,13 @@
   --font-label-btn: "Helvetica Neue", var(--font-inter), Inter, Roboto, sans-serif;
   --font-meta-mono: "Helvetica Neue", var(--font-inter), Inter, Roboto, sans-serif;
   --font-badge-mono: "Helvetica Neue", var(--font-inter), Inter, Roboto, sans-serif;
-  --font-display: NType82Headline, NType82, var(--font-space-grotesk), "Space Grotesk", sans-serif;
+  --font-display: NType82, var(--font-space-grotesk), "Space Grotesk", sans-serif;
   --font-serif: var(--font-newsreader), Newsreader, serif;
   --font-sans: "Helvetica Neue", var(--font-inter), Inter, Roboto, sans-serif;
   --font-mono: "Helvetica Neue", var(--font-inter), Inter, Roboto, sans-serif;
   --font-ndot: NDot57, monospace;
   --font-ntype: NType82, var(--font-inter), sans-serif;
-  --font-ntype-headline: NType82Headline, NType82, var(--font-space-grotesk), sans-serif;
+  --font-ntype-headline: NType82, var(--font-space-grotesk), sans-serif;
 
   --text-headline-xl: 48px;
   --text-headline-xl--line-height: 56px;
@@ -183,6 +183,7 @@
     color: var(--text-primary);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    font-synthesis-weight: none;
     text-rendering: optimizeLegibility;
   }
 

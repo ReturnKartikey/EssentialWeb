@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { Card } from '@/types';
 import { cacheMediaBlob, getCachedMediaBlob, updateDbCard } from '@/lib/db';
 import { refreshSignedMediaUrls } from '@/lib/sync-engine';
@@ -23,48 +23,82 @@ function getDisplayableSrc(card: Card): string | null {
 
 export function MediaPreview({ card, alt, className = '', compact = false }: MediaPreviewProps) {
   const initialSrc = getDisplayableSrc(card);
+  const isInlineDataUrl = Boolean(initialSrc?.startsWith('data:image/'));
   const sourceKey = `${card.cardId}:${card.cachedImageUrl || ''}:${card.imageUrl || ''}:${card.link?.preview || ''}`;
   const [prevSourceKey, setPrevSourceKey] = useState(sourceKey);
   const [src, setSrc] = useState<string | null>(initialSrc);
   const [objectUrl, setObjectUrl] = useState<string | null>(null);
+  const [cacheChecked, setCacheChecked] = useState<boolean>(isInlineDataUrl);
+  const [loaded, setLoaded] = useState<boolean>(false);
   const [attemptedRefresh, setAttemptedRefresh] = useState(false);
   const [failed, setFailed] = useState(false);
+  const blobUrlRef = useRef<string | null>(null);
+  const activeCardIdRef = useRef<string | null>(null);
 
   if (sourceKey !== prevSourceKey) {
     setPrevSourceKey(sourceKey);
     setSrc(initialSrc);
+    setObjectUrl(null);
+    setCacheChecked(isInlineDataUrl);
+    setLoaded(false);
     setAttemptedRefresh(false);
     setFailed(false);
   }
 
   useEffect(() => {
     let active = true;
-    let createdUrl: string | null = null;
+    activeCardIdRef.current = card.cardId;
 
     async function checkLocalCache() {
-      const cached = await getCachedMediaBlob(`${card.cardId}:image`);
-      if (cached?.blob && active) {
-        createdUrl = URL.createObjectURL(cached.blob);
-        setObjectUrl(createdUrl);
+      try {
+        const cached = await getCachedMediaBlob(`${card.cardId}:image`);
+        if (!active) return;
+        if (cached?.blob) {
+          if (blobUrlRef.current) {
+            URL.revokeObjectURL(blobUrlRef.current);
+          }
+          const createdUrl = URL.createObjectURL(cached.blob);
+          blobUrlRef.current = createdUrl;
+          setObjectUrl(createdUrl);
+        }
+      } finally {
+        if (active) {
+          setCacheChecked(true);
+        }
       }
     }
 
-    // Prefer IndexedDB cached blob when offline or when no remote data URL exists
-    if (typeof navigator !== 'undefined' && (!navigator.onLine || !initialSrc)) {
+    // Serve cached IndexedDB blob first even when online to avoid redundant GCS fetches
+    if (!isInlineDataUrl) {
       void checkLocalCache();
     }
 
     return () => {
       active = false;
-      if (createdUrl) URL.revokeObjectURL(createdUrl);
+      if (activeCardIdRef.current === card.cardId) {
+        activeCardIdRef.current = null;
+      }
+      if (blobUrlRef.current) {
+        URL.revokeObjectURL(blobUrlRef.current);
+        blobUrlRef.current = null;
+      }
     };
-  }, [card.cardId, initialSrc]);
+  }, [card.cardId, initialSrc, isInlineDataUrl]);
 
   const handleImageError = async () => {
+    const errorCardId = card.cardId;
+
     // 1. Fall back to cached offline blob first
-    const cached = await getCachedMediaBlob(`${card.cardId}:image`);
+    const cached = await getCachedMediaBlob(`${errorCardId}:image`);
     if (cached?.blob) {
+      if (activeCardIdRef.current !== errorCardId) {
+        return;
+      }
+      if (blobUrlRef.current) {
+        URL.revokeObjectURL(blobUrlRef.current);
+      }
       const url = URL.createObjectURL(cached.blob);
+      blobUrlRef.current = url;
       setObjectUrl(url);
       return;
     }
@@ -73,6 +107,9 @@ export function MediaPreview({ card, alt, className = '', compact = false }: Med
     if (!attemptedRefresh && card.files?.length && typeof navigator !== 'undefined' && navigator.onLine) {
       setAttemptedRefresh(true);
       const urlMap = await refreshSignedMediaUrls('SESSION_COOKIE', card.files);
+      if (activeCardIdRef.current !== errorCardId) {
+        return;
+      }
       const matching = card.files.find((f) => f.gcsKey && urlMap.has(f.gcsKey));
       if (matching?.gcsKey) {
         const freshUrl = urlMap.get(matching.gcsKey)!;
@@ -99,11 +136,16 @@ export function MediaPreview({ card, alt, className = '', compact = false }: Med
       }
     }
 
-    setFailed(true);
+    if (activeCardIdRef.current === errorCardId) {
+      setFailed(true);
+    }
   };
 
-  const finalSrc = objectUrl || src;
+  const finalSrc = objectUrl || (cacheChecked ? src : null);
   if (!finalSrc || failed) {
+    if (!failed && src && !cacheChecked && !compact) {
+      return <div className={`bg-surface-subtle ${className}`} aria-hidden="true" />;
+    }
     if (compact) {
       return (
         <div className={`flex items-center justify-center bg-[#2C2C2E] text-[#636366] ${className}`}>
@@ -121,8 +163,12 @@ export function MediaPreview({ card, alt, className = '', compact = false }: Med
       src={finalSrc}
       alt={alt || card.title || 'Essential Space capture preview'}
       loading="lazy"
+      decoding="async"
+      onLoad={() => setLoaded(true)}
       onError={() => void handleImageError()}
-      className={className}
+      className={`transition-opacity duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none ${
+        loaded ? 'opacity-100' : 'opacity-0'
+      } ${className}`}
     />
   );
 }

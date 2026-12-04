@@ -60,6 +60,7 @@ function getEncodedKey(): Uint8Array {
 }
 
 export const COOKIE_NAME = 'nothing_session';
+export const OTP_FLOW_COOKIE = 'nothing_otp_flow';
 
 export function toSafeNothingUser(user: NothingUser): SafeNothingUser {
   return {

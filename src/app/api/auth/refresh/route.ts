@@ -5,7 +5,7 @@ import { verifySameOrigin } from '@/lib/security';
 
 export const runtime = 'nodejs';
 
-export async function POST(req: NextRequest) {
+async function handleRefresh(req: NextRequest): Promise<NextResponse> {
   if (!verifySameOrigin(req)) {
     return NextResponse.json(
       { success: false, error: 'Cross-site request rejected' },
@@ -55,4 +55,10 @@ export async function POST(req: NextRequest) {
     success: true,
     user: toSafeNothingUser(updatedUser),
   });
+}
+
+export async function POST(req: NextRequest) {
+  const res = await handleRefresh(req);
+  res.headers.set('Cache-Control', 'no-store');
+  return res;
 }
