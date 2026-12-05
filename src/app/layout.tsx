@@ -48,11 +48,12 @@ export default function RootLayout({
       className={`dark ${spaceGrotesk.variable} ${newsreader.variable} ${inter.variable}`}
     >
       <head>
-        {/* display=block avoids flashing raw icon ligature names; RootLayout loads globally in App Router */}
-        {/* eslint-disable-next-line @next/next/no-page-custom-font, @next/next/google-font-display */}
         <link
-          rel="stylesheet"
-          href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&display=block"
+          rel="preload"
+          href="/fonts/MaterialSymbolsOutlined.woff2"
+          as="font"
+          type="font/woff2"
+          crossOrigin="anonymous"
         />
       </head>
       <body className="min-h-screen bg-canvas font-body-md text-body-md text-text-primary antialiased selection:bg-text-primary selection:text-canvas">
