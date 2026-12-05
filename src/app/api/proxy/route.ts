@@ -17,6 +17,22 @@ import {
 
 export const runtime = 'nodejs';
 
+const MAX_PROXY_RESPONSE_BYTES = 50 * 1024 * 1024;
+const PROXY_TIMEOUT_MS = 25_000;
+
+async function readBoundedResponseBuffer(res: Response): Promise<ArrayBuffer | null> {
+  const declaredLength = Number(res.headers.get('content-length') || '0');
+  if (Number.isFinite(declaredLength) && declaredLength > MAX_PROXY_RESPONSE_BYTES) {
+    await res.body?.cancel().catch(() => {});
+    return null;
+  }
+  const buf = await res.arrayBuffer();
+  if (buf.byteLength > MAX_PROXY_RESPONSE_BYTES) {
+    return null;
+  }
+  return buf;
+}
+
 const STRIPPED_REQUEST_HEADERS = new Set([
   'host',
   'cookie',
@@ -130,6 +146,7 @@ async function handleProxy(req: NextRequest) {
       headers: headersForAttempt,
       body: bodyBytes && bodyBytes.byteLength > 0 ? bodyBytes : undefined,
       redirect: 'manual',
+      signal: AbortSignal.timeout(PROXY_TIMEOUT_MS),
     });
   };
 
@@ -155,7 +172,13 @@ async function handleProxy(req: NextRequest) {
     }
 
     let upstreamRes = await executeUpstream(activeToken);
-    let responseBuf = await upstreamRes.arrayBuffer();
+    let responseBuf = await readBoundedResponseBuffer(upstreamRes);
+    if (!responseBuf) {
+      return NextResponse.json(
+        { success: false, error: 'Upstream payload exceeds size limit' },
+        { status: 413 }
+      );
+    }
 
     // Detect Nothing auth expiry and transparently refresh once using session.refreshToken
     let authExpired = upstreamRes.status === 401;
@@ -182,7 +205,14 @@ async function handleProxy(req: NextRequest) {
         };
         refreshedSessionJwt = await signSessionToken(updatedSession);
         upstreamRes = await executeUpstream(refreshed.accessToken);
-        responseBuf = await upstreamRes.arrayBuffer();
+        const retryBuf = await readBoundedResponseBuffer(upstreamRes);
+        if (!retryBuf) {
+          return NextResponse.json(
+            { success: false, error: 'Upstream payload exceeds size limit' },
+            { status: 413 }
+          );
+        }
+        responseBuf = retryBuf;
         authExpired = upstreamRes.status === 401;
       } else if (refreshed.invalidGrant) {
         refreshRejected = true;

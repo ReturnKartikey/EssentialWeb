@@ -298,7 +298,11 @@ async function handleLogin(req: NextRequest): Promise<NextResponse> {
     const status = /unauthorized|invalid|incorrect|expired|password|otp|token/i.test(safeMsg)
       ? 401
       : 500;
-    return NextResponse.json({ success: false, error: safeMsg }, { status });
+    const clientError =
+      status === 500
+        ? 'Authentication service temporarily unavailable. Please try again.'
+        : safeMsg;
+    return NextResponse.json({ success: false, error: clientError }, { status });
   }
 }
 

@@ -7,8 +7,8 @@ const isDev = process.env.NODE_ENV !== 'production';
 const cspDirectives = [
   "default-src 'self'",
   `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ''}`,
-  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-  "font-src 'self' https://fonts.gstatic.com data:",
+  "style-src 'self' 'unsafe-inline'",
+  "font-src 'self' data:",
   "img-src 'self' data: blob: https:",
   "media-src 'self' blob: https:",
   `connect-src 'self' https://essential-space.nothingtech.link https://account-c2-api.nothingtech.link https://firebasestorage.googleapis.com https://identitytoolkit.googleapis.com${isDev ? ' ws: wss:' : ''}`,

@@ -1,8 +1,23 @@
+import dns from 'node:dns/promises';
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/session';
-import { isSafeHttpUrl, validateExternalPreviewUrl } from '@/lib/security';
+import {
+  isPrivateOrLocalHostname,
+  isSafeHttpUrl,
+  validateExternalPreviewUrl,
+} from '@/lib/security';
 
 export const runtime = 'nodejs';
+
+async function resolvesToPrivateIp(hostname: string): Promise<boolean> {
+  if (isPrivateOrLocalHostname(hostname)) return true;
+  try {
+    const records = await dns.lookup(hostname, { all: true });
+    return records.some((r) => isPrivateOrLocalHostname(r.address));
+  } catch {
+    return false;
+  }
+}
 
 function decodeHtmlEntities(input: string): string {
   return input
@@ -49,6 +64,9 @@ export async function GET(req: NextRequest) {
   try {
     let upstream: Response | null = null;
     for (let hop = 0; hop <= 3; hop++) {
+      if (await resolvesToPrivateIp(currentUrl.hostname)) {
+        return NextResponse.json({ error: 'Private or local network hosts are blocked' }, { status: 403 });
+      }
       upstream = await fetch(currentUrl.toString(), {
         method: 'GET',
         headers: {

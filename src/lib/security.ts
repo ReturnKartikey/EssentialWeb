@@ -105,7 +105,7 @@ function isPrivateIpv4(ip: string): boolean {
   return false;
 }
 
-function isPrivateOrLocalHostname(hostname: string): boolean {
+export function isPrivateOrLocalHostname(hostname: string): boolean {
   const lower = hostname.toLowerCase().replace(/^\[|\]$/g, '');
 
   if (
