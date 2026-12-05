@@ -225,18 +225,18 @@ export function LibraryView({
                     key={col.collectionId}
                     type="button"
                     onClick={() => onOpenCollection(col.collectionId)}
-                    className="essential-focus group flex min-h-[144px] w-full items-stretch justify-between gap-space-md rounded-[24px] bg-surface-card p-4 text-left transition-colors duration-200 hover:bg-surface-subtle active:scale-[0.99] sm:min-h-[168px] sm:rounded-[28px] sm:p-space-lg"
+                    className="essential-focus group flex w-full items-stretch justify-between gap-space-md rounded-[24px] bg-surface-card p-4 text-left transition-colors duration-200 hover:bg-surface-subtle active:scale-[0.99] sm:rounded-[28px] sm:p-space-lg"
                   >
                     <div className="flex min-w-0 flex-1 flex-col justify-between gap-3 py-0.5">
                       <span className="font-meta-mono text-meta-mono leading-none text-text-secondary tabular-nums">
                         {collectionCounts.get(col.collectionId) ?? col.cardCount ?? 0}
                       </span>
-                      <h3 className="line-clamp-3 overflow-hidden font-headline-lg text-[20px] leading-[26px] text-text-primary sm:text-[22px] sm:leading-[28px]">
+                      <h3 className="line-clamp-3 overflow-hidden font-headline-lg text-[24px] leading-[29px] text-text-primary sm:text-[26px] sm:leading-[31px]">
                         {col.name}
                       </h3>
                     </div>
 
-                    <div className="relative w-24 shrink-0 self-stretch overflow-hidden rounded-[16px] bg-surface-subtle sm:w-28">
+                    <div className="relative h-28 w-24 shrink-0 overflow-hidden rounded-[16px] bg-surface-subtle sm:h-32 sm:w-28">
                       {thumbCard ? (
                         <MediaPreview
                           card={thumbCard}
