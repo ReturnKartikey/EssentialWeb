@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { refreshNothingAccessToken } from '@/lib/nothing-auth';
+import { refreshNothingAccessTokenDetailed } from '@/lib/nothing-auth';
 import { createSession, deleteSession, getSession, toSafeNothingUser } from '@/lib/session';
 import { verifySameOrigin } from '@/lib/security';
 
@@ -35,12 +35,18 @@ async function handleRefresh(req: NextRequest): Promise<NextResponse> {
     );
   }
 
-  const refreshed = await refreshNothingAccessToken(session.refreshToken);
-  if (!refreshed?.accessToken) {
-    await deleteSession();
+  const refreshed = await refreshNothingAccessTokenDetailed(session.refreshToken);
+  if (!refreshed.accessToken) {
+    if (refreshed.invalidGrant) {
+      await deleteSession();
+      return NextResponse.json(
+        { success: false, error: 'Session refresh expired. Please sign in again.' },
+        { status: 401, headers: { 'X-Session-Expired': '1' } }
+      );
+    }
     return NextResponse.json(
-      { success: false, error: 'Session refresh expired. Please sign in again.' },
-      { status: 401, headers: { 'X-Session-Expired': '1' } }
+      { success: false, error: 'Upstream token refresh temporarily unavailable.' },
+      { status: 503 }
     );
   }
 

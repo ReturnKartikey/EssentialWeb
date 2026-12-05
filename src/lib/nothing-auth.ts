@@ -735,54 +735,101 @@ function normalizeRefreshTokenCandidates(raw: string): string[] {
   return candidates;
 }
 
+export interface RefreshTokenOutcome {
+  accessToken?: string;
+  refreshToken?: string;
+  idToken?: string;
+  invalidGrant?: boolean;
+}
+
+const inFlightTokenRefreshes = new Map<string, Promise<RefreshTokenOutcome>>();
+
+export async function refreshNothingAccessTokenDetailed(
+  refreshToken: string
+): Promise<RefreshTokenOutcome> {
+  const key = refreshToken.trim();
+  if (!key) return { invalidGrant: true };
+
+  const existing = inFlightTokenRefreshes.get(key);
+  if (existing) {
+    return existing;
+  }
+
+  const run = (async (): Promise<RefreshTokenOutcome> => {
+    const candidates = normalizeRefreshTokenCandidates(refreshToken);
+
+    let identity: CachedDeviceIdentity | null = null;
+    try {
+      identity = await getOrCreateDeviceIdentity({});
+    } catch {
+      identity = null;
+    }
+
+    let sawInvalidGrant = false;
+
+    for (const candidate of candidates) {
+      try {
+        const bodyStr = new URLSearchParams({
+          grant_type: 'refresh_token',
+          refresh_token: candidate,
+          client_id: CLIENT_ID,
+        }).toString();
+
+        const headers: Record<string, string> = identity
+          ? buildDeviceHeaders(identity, '/api/v2/oauth2/token', bodyStr, {
+              'Content-Type': 'application/x-www-form-urlencoded',
+            })
+          : {
+              'Content-Type': 'application/x-www-form-urlencoded',
+              'User-Agent': USER_AGENT,
+            };
+
+        const res = await fetch(`${API_V2_BASE}/oauth2/token`, {
+          method: 'POST',
+          headers,
+          body: bodyStr,
+        });
+
+        if (!res.ok) {
+          if (res.status === 400 || res.status === 401) {
+            const errJson = await res.json().catch(() => ({}));
+            const errCode = String(errJson?.error || '').toLowerCase();
+            if (errCode === 'invalid_grant' || res.status === 401) {
+              sawInvalidGrant = true;
+            }
+          }
+          continue;
+        }
+        const data = await res.json();
+        if (!data.access_token) continue;
+
+        return {
+          accessToken: data.access_token,
+          refreshToken: data.refresh_token || candidate,
+          idToken: data.id_token,
+        };
+      } catch {
+        // try next candidate
+      }
+    }
+
+    return { invalidGrant: sawInvalidGrant };
+  })().finally(() => {
+    inFlightTokenRefreshes.delete(key);
+  });
+
+  inFlightTokenRefreshes.set(key, run);
+  return run;
+}
+
 export async function refreshNothingAccessToken(
   refreshToken: string
 ): Promise<{ accessToken: string; refreshToken?: string; idToken?: string } | null> {
-  const candidates = normalizeRefreshTokenCandidates(refreshToken);
-
-  let identity: CachedDeviceIdentity | null = null;
-  try {
-    identity = await getOrCreateDeviceIdentity({});
-  } catch {
-    identity = null;
-  }
-
-  for (const candidate of candidates) {
-    try {
-      const bodyStr = new URLSearchParams({
-        grant_type: 'refresh_token',
-        refresh_token: candidate,
-        client_id: CLIENT_ID,
-      }).toString();
-
-      const headers: Record<string, string> = identity
-        ? buildDeviceHeaders(identity, '/api/v2/oauth2/token', bodyStr, {
-            'Content-Type': 'application/x-www-form-urlencoded',
-          })
-        : {
-            'Content-Type': 'application/x-www-form-urlencoded',
-            'User-Agent': USER_AGENT,
-          };
-
-      const res = await fetch(`${API_V2_BASE}/oauth2/token`, {
-        method: 'POST',
-        headers,
-        body: bodyStr,
-      });
-
-      if (!res.ok) continue;
-      const data = await res.json();
-      if (!data.access_token) continue;
-
-      return {
-        accessToken: data.access_token,
-        refreshToken: data.refresh_token || candidate,
-        idToken: data.id_token,
-      };
-    } catch {
-      // try next candidate
-    }
-  }
-
-  return null;
+  const outcome = await refreshNothingAccessTokenDetailed(refreshToken);
+  if (!outcome.accessToken) return null;
+  return {
+    accessToken: outcome.accessToken,
+    refreshToken: outcome.refreshToken,
+    idToken: outcome.idToken,
+  };
 }

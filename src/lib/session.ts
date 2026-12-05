@@ -109,21 +109,46 @@ export async function isHttpsConnection(): Promise<boolean> {
   return false;
 }
 
+function clipCookieField(val: string | undefined, max: number): string | undefined {
+  if (!val) return undefined;
+  return val.length > max ? val.slice(0, max) : val;
+}
+
+export function isJwtExpiredOrExpiring(jwt: string, bufferSeconds = 180): boolean {
+  if (!jwt || jwt === 'DEMO_MODE' || jwt === 'SESSION_COOKIE') return false;
+  const parts = jwt.split('.');
+  if (parts.length < 2) return false;
+  try {
+    const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8')) as {
+      exp?: unknown;
+    };
+    if (typeof payload.exp !== 'number' || !Number.isFinite(payload.exp)) {
+      return false;
+    }
+    return payload.exp * 1000 - Date.now() <= bufferSeconds * 1000;
+  } catch {
+    return false;
+  }
+}
+
 export async function signSessionToken(user: NothingUser): Promise<string> {
   return new SignJWT({
     uuid: user.uuid,
     email: user.email,
-    userName: user.userName || user.email.split('@')[0],
-    nickName: user.nickName,
-    avatarLink: user.avatarLink,
-    country: user.country,
+    userName: clipCookieField(user.userName || user.email.split('@')[0], 64),
+    nickName: clipCookieField(user.nickName, 64),
+    avatarLink:
+      user.avatarLink && !user.avatarLink.startsWith('data:')
+        ? clipCookieField(user.avatarLink, 320)
+        : undefined,
+    country: clipCookieField(user.country, 16),
     token: user.token,
     refreshToken: user.refreshToken,
     isDemo: Boolean(user.isDemo),
-    handle: user.handle,
-    bio: user.bio,
-    deviceLabel: user.deviceLabel,
-    joinedAt: user.joinedAt,
+    handle: clipCookieField(user.handle, 48),
+    bio: clipCookieField(user.bio, 160),
+    deviceLabel: clipCookieField(user.deviceLabel, 64),
+    joinedAt: clipCookieField(user.joinedAt, 48),
   })
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()

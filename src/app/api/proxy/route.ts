@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getNothingApiKey, md5 } from '@/lib/crypto';
-import { refreshNothingAccessToken } from '@/lib/nothing-auth';
+import { refreshNothingAccessTokenDetailed } from '@/lib/nothing-auth';
 import {
   COOKIE_NAME,
   getSession,
   isHttpsConnection,
+  isJwtExpiredOrExpiring,
   signSessionToken,
 } from '@/lib/session';
 import {
@@ -133,9 +134,28 @@ async function handleProxy(req: NextRequest) {
   };
 
   try {
-    let upstreamRes = await executeUpstream(session.token);
-    let responseBuf = await upstreamRes.arrayBuffer();
+    let activeToken = session.token;
+    let activeRefreshToken = session.refreshToken;
     let refreshedSessionJwt: string | null = null;
+    let refreshRejected = false;
+
+    if (isNothingHost && activeRefreshToken && isJwtExpiredOrExpiring(activeToken, 120)) {
+      const preRefresh = await refreshNothingAccessTokenDetailed(activeRefreshToken);
+      if (preRefresh.accessToken) {
+        activeToken = preRefresh.accessToken;
+        activeRefreshToken = preRefresh.refreshToken || activeRefreshToken;
+        refreshedSessionJwt = await signSessionToken({
+          ...session,
+          token: activeToken,
+          refreshToken: activeRefreshToken,
+        });
+      } else if (preRefresh.invalidGrant) {
+        refreshRejected = true;
+      }
+    }
+
+    let upstreamRes = await executeUpstream(activeToken);
+    let responseBuf = await upstreamRes.arrayBuffer();
 
     // Detect Nothing auth expiry and transparently refresh once using session.refreshToken
     let authExpired = upstreamRes.status === 401;
@@ -152,18 +172,23 @@ async function handleProxy(req: NextRequest) {
       }
     }
 
-    if (authExpired && isNothingHost && session.refreshToken) {
-      const refreshed = await refreshNothingAccessToken(session.refreshToken);
-      if (refreshed?.accessToken) {
+    if (authExpired && isNothingHost && activeRefreshToken && !refreshRejected) {
+      const refreshed = await refreshNothingAccessTokenDetailed(activeRefreshToken);
+      if (refreshed.accessToken) {
         const updatedSession = {
           ...session,
           token: refreshed.accessToken,
-          refreshToken: refreshed.refreshToken || session.refreshToken,
+          refreshToken: refreshed.refreshToken || activeRefreshToken,
         };
         refreshedSessionJwt = await signSessionToken(updatedSession);
         upstreamRes = await executeUpstream(refreshed.accessToken);
         responseBuf = await upstreamRes.arrayBuffer();
         authExpired = upstreamRes.status === 401;
+      } else if (refreshed.invalidGrant) {
+        refreshRejected = true;
+      } else {
+        // Transient upstream refresh error should not force-logout the user
+        authExpired = false;
       }
     }
 
@@ -179,7 +204,7 @@ async function handleProxy(req: NextRequest) {
         ? 'private, max-age=300'
         : 'no-store'
     );
-    if (authExpired) {
+    if (authExpired && (refreshRejected || !activeRefreshToken)) {
       resHeaders.set('X-Session-Expired', '1');
     }
 

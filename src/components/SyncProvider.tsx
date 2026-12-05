@@ -442,10 +442,25 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
         });
 
         if (!res.ok) {
-          if (!cancelled) {
-            setUser(null);
+          if (res.status === 401) {
+            if (!cancelled) {
+              setUser(null);
+              setAuthLoading(false);
+              router.replace('/login?expired=1');
+            }
+            return;
+          }
+
+          // Transient server/network hiccup: hydrate cached offline user & cards cleanly
+          const cachedAuth = await db.auth.toArray().catch(() => []);
+          if (!cancelled && cachedAuth.length > 0) {
+            const safeCached = cachedAuth[0] as SafeNothingUser;
+            setUser(safeCached);
+            userRef.current = safeCached;
+            await refreshFromDb();
             setAuthLoading(false);
-            router.replace('/login?expired=1');
+          } else if (!cancelled) {
+            setAuthLoading(false);
           }
           return;
         }
@@ -575,6 +590,35 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
 
     return () => window.clearInterval(id);
   }, [sessionExpired, syncIntervalMs, syncNow, user]);
+
+  // Proactive 35-minute token & 30-day rolling cookie keepalive for real Nothing sessions
+  useEffect(() => {
+    if (!user || user.isDemo || !user.hasRefreshToken || sessionExpired) return;
+
+    const id = window.setInterval(async () => {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+      try {
+        const res = await fetch('/api/auth/refresh', {
+          method: 'POST',
+          credentials: 'same-origin',
+          cache: 'no-store',
+        });
+        if (res.status === 401) {
+          setSessionExpired(true);
+        } else if (res.ok) {
+          const json = await res.json().catch(() => null);
+          if (json?.user) {
+            setUser(json.user);
+            userRef.current = json.user;
+          }
+        }
+      } catch {
+        // ignore transient keepalive error
+      }
+    }, 35 * 60 * 1000);
+
+    return () => window.clearInterval(id);
+  }, [sessionExpired, user]);
 
   const conflictCards = useMemo(
     () => cards.filter((c) => Boolean(c.conflict)),

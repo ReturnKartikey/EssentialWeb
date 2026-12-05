@@ -1,5 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createSession, deleteSession, getSession, toSafeNothingUser } from '@/lib/session';
+import { refreshNothingAccessTokenDetailed } from '@/lib/nothing-auth';
+import {
+  COOKIE_NAME,
+  createSession,
+  deleteSession,
+  getSession,
+  isHttpsConnection,
+  isJwtExpiredOrExpiring,
+  signSessionToken,
+  toSafeNothingUser,
+} from '@/lib/session';
 import { verifySameOrigin } from '@/lib/security';
 
 export const runtime = 'nodejs';
@@ -15,13 +25,48 @@ export async function GET() {
     );
   }
 
-  return NextResponse.json(
+  let activeSession = session;
+  let refreshedJwt: string | null = null;
+
+  // Proactively refresh near-expiry or expired 1h Nothing tokens during session hydration
+  if (!session.isDemo && session.refreshToken && isJwtExpiredOrExpiring(session.token, 300)) {
+    const refreshed = await refreshNothingAccessTokenDetailed(session.refreshToken);
+    if (refreshed.accessToken) {
+      activeSession = {
+        ...session,
+        token: refreshed.accessToken,
+        refreshToken: refreshed.refreshToken || session.refreshToken,
+      };
+      refreshedJwt = await signSessionToken(activeSession);
+    } else if (refreshed.invalidGrant) {
+      await deleteSession();
+      return NextResponse.json(
+        { authenticated: false, user: null },
+        { status: 401, headers: { 'Cache-Control': 'no-store' } }
+      );
+    }
+  }
+
+  const res = NextResponse.json(
     {
       authenticated: true,
-      user: toSafeNothingUser(session),
+      user: toSafeNothingUser(activeSession),
     },
     { status: 200, headers: { 'Cache-Control': 'no-store' } }
   );
+
+  if (refreshedJwt) {
+    const isSecure = await isHttpsConnection();
+    res.cookies.set(COOKIE_NAME, refreshedJwt, {
+      httpOnly: true,
+      secure: isSecure,
+      expires: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+      sameSite: 'lax',
+      path: '/',
+    });
+  }
+
+  return res;
 }
 
 export async function PATCH(req: NextRequest) {
