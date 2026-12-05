@@ -28,6 +28,7 @@ export async function proxy(req: NextRequest) {
     pathname === '/robots.txt' ||
     pathname === '/sitemap.xml' ||
     pathname === '/manifest.webmanifest' ||
+    pathname === '/googlece7863a336cf1f63.html' ||
     pathname.startsWith('/opengraph-image') ||
     pathname.startsWith('/twitter-image') ||
     pathname === '/manifest.json' ||
