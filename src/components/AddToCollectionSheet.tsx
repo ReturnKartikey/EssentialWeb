@@ -189,7 +189,7 @@ export function AddToCollectionSheet({
             type="button"
             onClick={onClose}
             aria-label="Close modal"
-            className="essential-focus flex h-9 w-9 items-center justify-center rounded-full bg-surface-subtle text-text-secondary hover:text-text-primary"
+            className="essential-focus flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-surface-subtle text-text-secondary hover:text-text-primary"
           >
             <span className="material-symbols-outlined text-[18px]">close</span>
           </button>

@@ -49,7 +49,7 @@ export function ProfileView({
             : `Synced · ${formatRelativeTime(lastSyncTime)}`;
 
   return (
-    <section className="mx-auto w-full max-w-[960px] px-6 pb-32 pt-space-lg">
+    <section className="mx-auto w-full min-w-0 max-w-[960px] px-4 pb-32 pt-5 sm:px-6 sm:pt-space-lg">
       {/* Top Bar */}
       <div className="mb-space-lg flex items-center">
         <h1 className="font-headline-lg text-headline-lg text-text-primary">Account</h1>

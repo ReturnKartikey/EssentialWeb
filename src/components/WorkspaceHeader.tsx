@@ -59,7 +59,7 @@ export function WorkspaceHeader({
           : 'Sync retry';
 
   return (
-    <header className="mx-auto w-full max-w-[1120px] px-6 pt-5 lg:px-margin">
+    <header className="mx-auto w-full max-w-[1120px] px-4 pt-4 sm:px-6 sm:pt-5 lg:px-margin">
       {(showPrimaryActions || showConditionalSyncPill) && (
         <div
           className={`flex flex-wrap items-center gap-space-sm ${

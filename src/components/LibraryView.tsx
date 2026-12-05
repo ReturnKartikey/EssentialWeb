@@ -163,8 +163,8 @@ export function LibraryView({
   };
 
   return (
-    <div className="mx-auto w-full max-w-[1120px] px-6 pb-32 pt-space-lg lg:px-margin">
-      <div className="flex w-full flex-col gap-space-xl">
+    <div className="mx-auto w-full min-w-0 max-w-[1120px] px-4 pb-32 pt-5 sm:px-6 sm:pt-space-lg lg:px-margin">
+      <div className="flex w-full min-w-0 flex-col gap-space-xl">
         {/* COLLECTIONS SECTION (Stitch code.html lines 6-24) */}
         <section className="flex w-full flex-col gap-space-md">
           <div className="flex w-full items-center justify-between">
@@ -200,7 +200,7 @@ export function LibraryView({
                 placeholder="Collection title..."
                 value={newColName}
                 onChange={(e) => setNewColName(e.target.value)}
-                className="essential-focus h-[44px] min-w-[200px] flex-1 rounded-full bg-surface-subtle px-5 text-body-md text-text-primary placeholder-text-tertiary"
+                className="essential-focus h-[44px] w-full min-w-0 flex-1 rounded-full bg-surface-subtle px-5 text-base text-text-primary placeholder-text-tertiary sm:w-auto sm:min-w-[200px] sm:text-body-md"
               />
               <button
                 type="submit"
@@ -225,18 +225,18 @@ export function LibraryView({
                     key={col.collectionId}
                     type="button"
                     onClick={() => onOpenCollection(col.collectionId)}
-                    className="essential-focus group flex min-h-[168px] w-full items-stretch justify-between gap-space-md rounded-[28px] bg-surface-card p-space-lg text-left transition-colors duration-200 hover:bg-surface-subtle active:scale-[0.99]"
+                    className="essential-focus group flex min-h-[144px] w-full items-stretch justify-between gap-space-md rounded-[24px] bg-surface-card p-4 text-left transition-colors duration-200 hover:bg-surface-subtle active:scale-[0.99] sm:min-h-[168px] sm:rounded-[28px] sm:p-space-lg"
                   >
                     <div className="flex min-w-0 flex-1 flex-col justify-between">
                       <span className="font-meta-mono text-meta-mono text-text-secondary tabular-nums">
                         {collectionCounts.get(col.collectionId) ?? col.cardCount ?? 0}
                       </span>
-                      <h3 className="line-clamp-2 font-headline-lg text-headline-lg text-text-primary">
+                      <h3 className="line-clamp-2 font-headline-lg text-[28px] leading-[34px] text-text-primary sm:text-headline-lg">
                         {col.name}
                       </h3>
                     </div>
 
-                    <div className="relative w-28 shrink-0 self-stretch overflow-hidden rounded-[16px] bg-surface-subtle">
+                    <div className="relative w-24 shrink-0 self-stretch overflow-hidden rounded-[16px] bg-surface-subtle sm:w-28">
                       {thumbCard ? (
                         <MediaPreview
                           card={thumbCard}
@@ -279,7 +279,7 @@ export function LibraryView({
               id="library-filters"
               role="tablist"
               aria-label="Filter captures"
-              className="flex items-center gap-space-sm overflow-x-auto pb-space-xs"
+              className="no-scrollbar -mx-4 flex items-center gap-space-sm overflow-x-auto px-4 pb-space-xs sm:mx-0 sm:px-0"
             >
               {FILTER_DEFS.map((f) => {
                 const count = filterCounts.get(f.key) || 0;
@@ -400,9 +400,9 @@ export function LibraryView({
         <div
           role="region"
           aria-label="Bulk selection actions"
-          className="animate-essential-in fixed inset-x-0 bottom-24 z-40 flex justify-center px-4"
+          className="animate-essential-in fixed inset-x-0 bottom-[max(5.25rem,calc(env(safe-area-inset-bottom)+4.5rem))] z-40 flex justify-center px-3 sm:bottom-24 sm:px-4"
         >
-          <div className="flex flex-wrap items-center gap-space-sm rounded-full bg-surface-subtle px-space-md py-2">
+          <div className="flex max-w-full flex-wrap items-center justify-center gap-space-sm rounded-[24px] bg-surface-subtle px-space-md py-2 sm:rounded-full">
             <span className="px-2 font-meta-mono text-meta-mono text-text-primary tabular-nums">
               {selectedIds.size} selected
             </span>

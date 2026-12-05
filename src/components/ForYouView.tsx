@@ -141,8 +141,8 @@ export function ForYouView({
         : `${eventCount} events.`;
 
   return (
-    <div className="mx-auto w-full max-w-[1120px] px-6 pb-32 pt-margin lg:px-margin">
-      <div className="flex w-full flex-col">
+    <div className="mx-auto w-full min-w-0 max-w-[1120px] px-4 pb-32 pt-6 sm:px-6 sm:pt-margin lg:px-margin">
+      <div className="flex w-full min-w-0 flex-col">
         {/* Greeting Headline */}
         <section className="mx-auto w-full max-w-[840px]">
           <h1 className="font-headline-xl-mobile text-headline-xl-mobile font-normal tracking-[-0.01em] [word-spacing:0.08em] text-text-primary sm:font-headline-xl sm:text-headline-xl sm:tracking-[-0.01em]">
@@ -178,7 +178,7 @@ export function ForYouView({
               </p>
             </div>
           ) : (
-            <div className="no-scrollbar flex items-stretch gap-gutter overflow-x-auto pb-2">
+            <div className="no-scrollbar -mx-4 flex items-stretch gap-3 overflow-x-auto px-4 pb-2 sm:mx-0 sm:gap-gutter sm:px-0">
               {upcomingEvents.map(({ event, card }, idx) => {
                 const urgent = isUrgentTimestamp(event.time);
                 const location = card.locations?.[0]?.locationName;
@@ -195,41 +195,41 @@ export function ForYouView({
                     }}
                     tabIndex={0}
                     role="button"
-                    className={`essential-focus flex w-full shrink-0 cursor-pointer flex-col justify-between gap-space-lg rounded-lg bg-surface-card p-space-lg transition-colors duration-200 hover:bg-surface-subtle sm:w-[680px] sm:flex-row ${
+                    className={`essential-focus flex w-[calc(100vw-2rem)] shrink-0 cursor-pointer flex-col justify-between gap-4 rounded-[24px] bg-surface-card p-4 transition-colors duration-200 hover:bg-surface-subtle sm:w-[680px] sm:flex-row sm:gap-space-lg sm:rounded-lg sm:p-space-lg ${
                       idx > 0 ? 'opacity-65 hover:opacity-100' : ''
                     }`}
                   >
                     <div className="flex min-w-0 flex-1 flex-col justify-between py-space-xs">
-                      <h2 className="font-headline-lg text-headline-lg text-text-primary">
+                      <h2 className="break-words font-headline-lg text-[28px] leading-[34px] text-text-primary sm:text-headline-lg">
                         {event.title}
                       </h2>
 
-                      <div className="mt-space-lg flex flex-wrap items-center gap-space-sm">
+                      <div className="mt-4 flex flex-wrap items-center gap-space-sm sm:mt-space-lg">
                         {event.time && (
                           <span
-                            className={`inline-flex h-9 items-center gap-space-sm rounded-full bg-surface-subtle px-space-md font-meta-mono text-meta-mono tracking-wider tabular-nums ${
+                            className={`inline-flex max-w-full min-w-0 h-9 items-center gap-space-sm rounded-full bg-surface-subtle px-3.5 font-meta-mono text-meta-mono tracking-wider tabular-nums sm:px-space-md ${
                               urgent ? 'text-accent-red' : 'text-text-primary'
                             }`}
                           >
-                            <span className="material-symbols-outlined text-[16px] font-light">
+                            <span className="material-symbols-outlined shrink-0 text-[16px] font-light">
                               calendar_today
                             </span>
-                            {formatDetailedTimestamp(event.time)}
+                            <span className="truncate">{formatDetailedTimestamp(event.time)}</span>
                           </span>
                         )}
 
                         {location && (
-                          <span className="inline-flex h-9 items-center gap-space-sm rounded-full bg-surface-subtle px-space-md font-meta-mono text-meta-mono tracking-wider text-text-primary">
-                            <span className="material-symbols-outlined text-[16px] font-light">
+                          <span className="inline-flex h-9 max-w-full min-w-0 items-center gap-space-sm rounded-full bg-surface-subtle px-3.5 font-meta-mono text-meta-mono tracking-wider text-text-primary sm:px-space-md">
+                            <span className="material-symbols-outlined shrink-0 text-[16px] font-light">
                               location_on
                             </span>
-                            <span className="max-w-[200px] truncate">{location}</span>
+                            <span className="min-w-0 truncate sm:max-w-[200px]">{location}</span>
                           </span>
                         )}
                       </div>
                     </div>
 
-                    <div className="h-[220px] w-full shrink-0 overflow-hidden rounded-[16px] bg-surface-container-lowest sm:w-[260px]">
+                    <div className="h-[190px] w-full shrink-0 overflow-hidden rounded-[16px] bg-surface-container-lowest sm:h-[220px] sm:w-[260px]">
                       <MediaPreview
                         card={card}
                         compact
@@ -262,7 +262,7 @@ export function ForYouView({
             </div>
           </div>
 
-          <div className="flex w-full flex-col gap-space-lg rounded-lg bg-surface-card p-space-lg">
+          <div className="flex w-full min-w-0 flex-col gap-space-lg rounded-[24px] bg-surface-card p-4 sm:rounded-lg sm:p-space-lg">
             {openTasks.length === 0 ? (
               <div className="py-4 text-center">
                 <p className="font-body-md text-body-md text-text-secondary">No pending tasks.</p>
@@ -315,7 +315,7 @@ export function ForYouView({
 
                       <span className="flex min-w-0 flex-col">
                         <span
-                          className={`font-body-lg text-body-lg transition-colors ${
+                          className={`break-words font-body-lg text-body-lg transition-colors ${
                             isCompleting
                               ? 'text-text-secondary line-through'
                               : 'text-text-primary group-hover:text-primary'
@@ -454,14 +454,14 @@ export function ForYouView({
                     </p>
                   </div>
 
-                  <div className="mt-4 flex items-center justify-between gap-2">
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
                     <span className="font-meta-mono text-meta-mono text-text-tertiary tabular-nums">
                       {rec.cardIds.length} CAPTURES
                     </span>
                     <button
                       type="button"
                       onClick={() => void handleApplyRecommendation(rec)}
-                      className="essential-focus rounded-full bg-surface-subtle px-4 py-1.5 font-label-btn text-xs text-text-primary transition-colors hover:bg-text-primary hover:text-on-primary"
+                      className="essential-focus max-w-full truncate rounded-full bg-surface-subtle px-4 py-1.5 font-label-btn text-xs text-text-primary transition-colors hover:bg-text-primary hover:text-on-primary"
                     >
                       {rec.type === 'CREATE_COLLECTION'
                         ? `Create "${rec.suggestedName}"`

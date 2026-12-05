@@ -476,7 +476,7 @@ export function NoteDetailView({
   };
 
   return (
-    <section className="mx-auto w-full max-w-[1280px] px-6 pb-32 pt-space-lg lg:px-margin">
+    <section className="mx-auto w-full min-w-0 max-w-[1280px] px-4 pb-32 pt-5 sm:px-6 sm:pt-space-lg lg:px-margin">
       {/* Header Toolbar */}
       <div className="mb-space-lg flex flex-wrap items-center justify-between gap-space-sm">
         <div className="flex items-center gap-3">
@@ -950,8 +950,8 @@ export function NoteDetailView({
         </div>
 
         {/* Right Editorial Column (7 cols) */}
-        <div className="space-y-space-md lg:col-span-7">
-          <div className="rounded-[30px] bg-surface-card p-space-lg sm:p-space-xl">
+        <div className="min-w-0 space-y-space-md lg:col-span-7">
+          <div className="rounded-[24px] bg-surface-card p-4 sm:rounded-[30px] sm:p-space-xl">
             <div>
               <div className="flex items-start justify-between gap-3">
                 <textarea

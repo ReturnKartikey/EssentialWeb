@@ -138,7 +138,7 @@ export function CollectionDetailView({
   }
 
   return (
-    <section className="mx-auto w-full max-w-[1120px] px-6 pb-32 pt-space-lg lg:px-margin">
+    <section className="mx-auto w-full min-w-0 max-w-[1120px] px-4 pb-32 pt-5 sm:px-6 sm:pt-space-lg lg:px-margin">
       <button
         type="button"
         onClick={onBack}
@@ -165,7 +165,7 @@ export function CollectionDetailView({
                 e.currentTarget.blur();
               }
             }}
-            className="-mx-2 min-w-[4ch] max-w-full rounded-[14px] bg-transparent px-2 py-0.5 font-headline-lg text-headline-lg text-text-primary transition-colors hover:bg-surface-subtle/35 focus:bg-surface-subtle/50 focus:outline-none sm:font-headline-xl sm:text-headline-xl [field-sizing:content]"
+            className="min-w-0 max-w-full rounded-[14px] bg-transparent px-2 py-0.5 font-headline-lg text-[28px] leading-[34px] text-text-primary transition-colors hover:bg-surface-subtle/35 focus:bg-surface-subtle/50 focus:outline-none sm:-mx-2 sm:min-w-[4ch] sm:font-headline-xl sm:text-headline-xl [field-sizing:content]"
           />
 
           {draftName.trim() && draftName.trim() !== collection.name && (

@@ -169,4 +169,54 @@ test.describe('Essential Space Workspace E2E Flows', () => {
     // Zero console errors across entire flow
     expect(consoleErrors).toEqual([]);
   });
+
+  test('Mobile 360x800 layout fits without horizontal overflow or squished FloatingDock', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.goto('/');
+    await expect(page).toHaveURL(/\/login/);
+    await page.getByRole('button', { name: /Try demo mode/i }).click();
+    await expect(page.getByRole('heading', { name: 'COLLECTIONS' })).toBeVisible();
+
+    const assertNoOverflowAndCleanDock = async (label: string) => {
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - window.innerWidth
+      );
+      expect(overflow, `Expected zero horizontal overflow on ${label}`).toBeLessThanOrEqual(0);
+
+      const profileBox = await page.getByRole('button', { name: 'Profile', exact: true }).boundingBox();
+      const searchBox = await page.getByRole('button', { name: 'Search', exact: true }).boundingBox();
+      const forYouBox = await page.getByRole('button', { name: 'For you', exact: true }).boundingBox();
+      const libraryBox = await page.getByRole('button', { name: 'Library', exact: true }).boundingBox();
+
+      expect(profileBox).not.toBeNull();
+      expect(searchBox).not.toBeNull();
+      expect(forYouBox).not.toBeNull();
+      expect(libraryBox).not.toBeNull();
+
+      expect(Math.abs(profileBox!.width - profileBox!.height)).toBeLessThanOrEqual(1.5);
+      expect(Math.abs(searchBox!.width - searchBox!.height)).toBeLessThanOrEqual(1.5);
+      expect(forYouBox!.x + forYouBox!.width).toBeLessThanOrEqual(libraryBox!.x + 1);
+    };
+
+    await assertNoOverflowAndCleanDock('Library');
+
+    await page.getByRole('button', { name: 'For you' }).click();
+    await expect(page.getByText(/You have \d+ events?/i)).toBeVisible();
+    await assertNoOverflowAndCleanDock('For you');
+
+    await page.getByRole('button', { name: 'Profile' }).click();
+    await expect(page.getByRole('heading', { name: 'Account' })).toBeVisible();
+    await assertNoOverflowAndCleanDock('Profile');
+
+    await page.getByRole('button', { name: 'Search' }).click();
+    const searchDialog = page.getByRole('dialog', { name: 'Global Search' });
+    await expect(searchDialog).toBeVisible();
+    const searchOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth
+    );
+    expect(searchOverflow).toBeLessThanOrEqual(0);
+    await searchDialog.getByRole('button', { name: 'Close search' }).click();
+  });
 });

@@ -57,7 +57,7 @@ export function EventsView({ onBack, onOpenNote, onCreateEvent }: EventsViewProp
   const rest = displayed.slice(1);
 
   return (
-    <section className="mx-auto w-full max-w-[840px] px-6 pb-32 pt-space-lg">
+    <section className="mx-auto w-full min-w-0 max-w-[840px] px-4 pb-32 pt-5 sm:px-6 sm:pt-space-lg">
       <div className="mb-space-lg flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <button
@@ -82,7 +82,7 @@ export function EventsView({ onBack, onOpenNote, onCreateEvent }: EventsViewProp
       </div>
 
       {/* Filter Pills */}
-      <div className="mb-space-lg flex items-center gap-space-sm">
+      <div className="mb-space-lg flex flex-wrap items-center gap-space-sm">
         {(
           [
             { key: 'upcoming', label: 'Upcoming', count: upcoming.length },

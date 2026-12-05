@@ -143,9 +143,9 @@ export function CreateTaskModal({
         if (e.target === e.currentTarget && !saving) onClose();
       }}
     >
-      <div className="animate-essential-in w-full max-w-[640px] rounded-[28px] bg-surface-card p-space-lg sm:p-space-xl">
-        <div className="mb-6 flex items-center justify-between gap-3">
-          <h2 id="create-task-title" className="font-headline-lg text-2xl text-text-primary">
+      <div className="animate-essential-in w-full max-w-[640px] rounded-[28px] bg-surface-card p-4 sm:p-space-xl">
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-2 sm:mb-6 sm:gap-3">
+          <h2 id="create-task-title" className="font-headline-lg text-xl text-text-primary sm:text-2xl">
             {isEvent ? 'Schedule event' : 'Create task'}
           </h2>
 
@@ -153,7 +153,7 @@ export function CreateTaskModal({
             <button
               type="button"
               onClick={() => setIsEvent((prev) => !prev)}
-              className="essential-focus h-9 rounded-full bg-surface-subtle px-4 font-label-btn text-xs text-text-primary transition-colors hover:bg-surface-container-highest"
+              className="essential-focus h-9 rounded-full bg-surface-subtle px-3.5 font-label-btn text-xs text-text-primary transition-colors hover:bg-surface-container-highest sm:px-4"
             >
               {isEvent ? 'Switch to Task' : 'Mark as Event'}
             </button>
@@ -161,7 +161,7 @@ export function CreateTaskModal({
               type="button"
               aria-label="Close create task modal"
               onClick={onClose}
-              className="essential-focus flex h-9 w-9 items-center justify-center rounded-full bg-surface-subtle text-text-secondary transition-colors hover:text-text-primary"
+              className="essential-focus flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-surface-subtle text-text-secondary transition-colors hover:text-text-primary"
             >
               <span className="material-symbols-outlined text-[18px]">close</span>
             </button>

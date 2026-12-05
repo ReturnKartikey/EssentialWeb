@@ -262,7 +262,7 @@ function EssentialWorkspace() {
   const showPrimaryChrome = view.type === 'library' || view.type === 'for_you';
 
   return (
-    <div className="min-h-screen bg-canvas text-ink-primary">
+    <div className="min-h-screen w-full overflow-x-clip bg-canvas text-ink-primary">
       <WorkspaceHeader
         showPrimaryActions={showPrimaryChrome}
         onOpenCapture={() => setCaptureOpen(true)}
@@ -275,7 +275,7 @@ function EssentialWorkspace() {
         }}
       />
 
-      <main>
+      <main className="min-w-0 w-full">
         <div
           className={view.type === 'library' ? 'animate-view-enter block' : 'hidden'}
           aria-hidden={view.type !== 'library'}

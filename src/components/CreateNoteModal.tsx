@@ -308,11 +308,11 @@ export function CreateNoteModal({
         if (e.target === e.currentTarget && !submitting) onClose();
       }}
     >
-      <div className="animate-essential-in w-full max-w-[620px] rounded-[28px] bg-surface-card p-space-lg sm:p-space-xl">
-        <div className="mb-5 flex items-center justify-between">
+      <div className="animate-essential-in w-full max-w-[620px] rounded-[28px] bg-surface-card p-4 sm:p-space-xl">
+        <div className="mb-5 flex items-center justify-between gap-2">
           <h2
             id="create-capture-title"
-            className="font-headline-lg text-2xl text-text-primary"
+            className="font-headline-lg text-xl text-text-primary sm:text-2xl"
           >
             Add to Essential Space
           </h2>
@@ -321,7 +321,7 @@ export function CreateNoteModal({
             type="button"
             aria-label="Close capture modal"
             onClick={onClose}
-            className="essential-focus flex h-9 w-9 items-center justify-center rounded-full bg-surface-subtle text-text-secondary hover:text-text-primary"
+            className="essential-focus flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-surface-subtle text-text-secondary hover:text-text-primary"
           >
             <span className="material-symbols-outlined text-[18px]">close</span>
           </button>
@@ -353,7 +353,7 @@ export function CreateNoteModal({
               role="tab"
               aria-selected={tab === key}
               onClick={() => setTab(key)}
-              className={`essential-focus relative z-10 flex h-9 items-center justify-center gap-1.5 rounded-full font-label-btn text-xs transition-colors duration-200 active:scale-[0.97] ${
+              className={`essential-focus relative z-10 flex h-9 items-center justify-center gap-1 rounded-full font-label-btn text-[11px] transition-colors duration-200 active:scale-[0.97] sm:gap-1.5 sm:text-xs ${
                 tab === key
                   ? 'text-text-primary'
                   : 'text-text-secondary hover:text-text-primary'
@@ -391,13 +391,13 @@ export function CreateNoteModal({
                   placeholder="https://nothing.tech"
                   value={linkUrl}
                   onChange={(e) => setLinkUrl(e.target.value)}
-                  className="essential-focus h-[48px] flex-1 rounded-full bg-surface-subtle px-5 font-body-md text-base text-text-primary placeholder-text-tertiary sm:text-body-md"
+                  className="essential-focus h-[48px] min-w-0 flex-1 rounded-full bg-surface-subtle px-4 font-body-md text-base text-text-primary placeholder-text-tertiary sm:px-5 sm:text-body-md"
                 />
                 <button
                   type="button"
                   disabled={fetchingPreview || !linkUrl.trim()}
                   onClick={() => void handleFetchLinkPreview()}
-                  className="essential-focus h-[48px] rounded-full bg-surface-subtle px-5 font-label-btn text-xs text-text-primary disabled:opacity-45"
+                  className="essential-focus h-[48px] shrink-0 rounded-full bg-surface-subtle px-4 font-label-btn text-xs text-text-primary disabled:opacity-45 sm:px-5"
                 >
                   {fetchingPreview ? 'Loading...' : 'Preview'}
                 </button>

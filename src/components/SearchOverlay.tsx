@@ -185,30 +185,30 @@ export function SearchOverlay({ open, onClose, onOpenNote }: SearchOverlayProps)
 
   return (
     <div
-      className="fixed inset-0 z-50 overflow-y-auto bg-canvas px-6 py-8 sm:py-12"
+      className="fixed inset-0 z-50 overflow-y-auto bg-canvas px-4 pb-[max(2rem,env(safe-area-inset-bottom))] pt-4 sm:px-6 sm:py-12"
       role="dialog"
       aria-modal="true"
       aria-label="Global Search"
     >
-      <div className="animate-essential-in mx-auto w-full max-w-[840px]">
+      <div className="animate-essential-in mx-auto w-full min-w-0 max-w-[840px]">
         {/* Search Bar Row */}
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5 sm:gap-3">
           <button
             type="button"
             onClick={onClose}
             aria-label="Close search"
-            className="essential-focus flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-surface-card text-text-primary transition-colors hover:bg-surface-subtle active:scale-[0.96]"
+            className="essential-focus flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-surface-card text-text-primary transition-colors hover:bg-surface-subtle active:scale-[0.96] sm:h-12 sm:w-12"
           >
             <span className="material-symbols-outlined text-[20px]">arrow_back</span>
           </button>
 
-          <div className="relative flex flex-1 items-center">
+          <div className="relative flex min-w-0 flex-1 items-center">
             <label htmlFor="global-search-input" className="sr-only">
               Search Essential Space captures
             </label>
             <span
               aria-hidden="true"
-              className="material-symbols-outlined pointer-events-none absolute left-5 text-[20px] text-text-secondary"
+              className="material-symbols-outlined pointer-events-none absolute left-4 text-[20px] text-text-secondary sm:left-5"
             >
               search
             </span>
@@ -218,10 +218,10 @@ export function SearchOverlay({ open, onClose, onOpenNote }: SearchOverlayProps)
               type="search"
               spellCheck={false}
               autoComplete="off"
-              placeholder="Search notes, voice transcripts, tags, links..."
+              placeholder="Search notes, voice, tags, links..."
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              className="essential-focus h-[52px] w-full rounded-full bg-surface-card pl-12 pr-12 font-body-md text-base text-text-primary placeholder-text-tertiary sm:text-body-md"
+              className="essential-focus h-11 w-full rounded-full bg-surface-card pl-11 pr-10 font-body-md text-base text-text-primary placeholder-text-tertiary sm:h-[52px] sm:pl-12 sm:pr-12 sm:text-body-md"
             />
             {query && (
               <button
@@ -376,15 +376,15 @@ export function SearchOverlay({ open, onClose, onOpenNote }: SearchOverlayProps)
                   key={term}
                   type="button"
                   onClick={() => setQuery(term)}
-                  className="essential-focus flex w-full items-center justify-between px-space-lg py-3.5 text-left font-body-md text-body-md text-text-primary hover:bg-surface-subtle"
+                  className="essential-focus flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left font-body-md text-body-md text-text-primary hover:bg-surface-subtle sm:px-space-lg"
                 >
-                  <span className="flex items-center gap-3">
-                    <span className="material-symbols-outlined text-[18px] text-text-tertiary">
+                  <span className="flex min-w-0 flex-1 items-center gap-3">
+                    <span className="material-symbols-outlined shrink-0 text-[18px] text-text-tertiary">
                       history
                     </span>
-                    {term}
+                    <span className="truncate">{term}</span>
                   </span>
-                  <span className="material-symbols-outlined text-[16px] text-text-tertiary">
+                  <span className="material-symbols-outlined shrink-0 text-[16px] text-text-tertiary">
                     north_west
                   </span>
                 </button>
