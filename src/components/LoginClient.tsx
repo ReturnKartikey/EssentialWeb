@@ -373,10 +373,6 @@ function LoginFormContent({ allowAltAuth }: { allowAltAuth: boolean }) {
             </button>
           </div>
         </div>
-
-        <p className="mt-8 font-meta-mono text-badge-mono tracking-[0.22em] text-text-tertiary">
-          SECURED BY NOTHING OS 2FA
-        </p>
       </main>
     );
   }
