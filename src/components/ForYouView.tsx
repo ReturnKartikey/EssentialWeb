@@ -229,7 +229,7 @@ export function ForYouView({
                       </div>
                     </div>
 
-                    <div className="h-[220px] w-full shrink-0 overflow-hidden rounded-DEFAULT bg-surface-container-lowest sm:w-[260px]">
+                    <div className="h-[220px] w-full shrink-0 overflow-hidden rounded-[16px] bg-surface-container-lowest sm:w-[260px]">
                       <MediaPreview
                         card={card}
                         compact
