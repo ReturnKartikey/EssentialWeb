@@ -227,11 +227,11 @@ export function LibraryView({
                     onClick={() => onOpenCollection(col.collectionId)}
                     className="essential-focus group flex min-h-[144px] w-full items-stretch justify-between gap-space-md rounded-[24px] bg-surface-card p-4 text-left transition-colors duration-200 hover:bg-surface-subtle active:scale-[0.99] sm:min-h-[168px] sm:rounded-[28px] sm:p-space-lg"
                   >
-                    <div className="flex min-w-0 flex-1 flex-col justify-between">
+                    <div className="flex min-w-0 flex-1 flex-col justify-between gap-3">
                       <span className="font-meta-mono text-meta-mono text-text-secondary tabular-nums">
                         {collectionCounts.get(col.collectionId) ?? col.cardCount ?? 0}
                       </span>
-                      <h3 className="line-clamp-2 font-headline-lg text-[28px] leading-[34px] text-text-primary sm:text-headline-lg">
+                      <h3 className="line-clamp-2 overflow-hidden font-headline-lg text-[24px] leading-[32px] text-text-primary sm:text-[26px] sm:leading-[34px]">
                         {col.name}
                       </h3>
                     </div>
