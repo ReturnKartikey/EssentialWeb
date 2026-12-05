@@ -4,6 +4,8 @@ A monochrome desktop web companion for Nothing Phone's **Essential Space**, mirr
 
 Built with **Next.js 16 App Router**, **React 19**, **Tailwind CSS v4**, **Dexie**, and **Jose**, styled with the **Essential Monochrome** design system (`#000000` OLED canvas, `#1C1C1E` surface cards, `Space Grotesk`, `Newsreader`, `Inter`, `NDot57`, `NType82`, and `NType82Headline`).
 
+**Live App**: [https://essential-space-web.vercel.app](https://essential-space-web.vercel.app)
+
 ---
 
 ## Screenshots
@@ -129,4 +131,7 @@ Due to Nothing Technology not publishing an official third-party Essential Space
 
 ## License
 
-Licensed under the **Elastic License 2.0 (ELv2)** — see [`LICENSE`](LICENSE) for full terms.
+Source code in this repository is licensed under the **Apache License 2.0** — see [`LICENSE`](LICENSE) for full terms.
+
+- **Third-Party Trademarks & Brand Fonts**: The [`LICENSE`](LICENSE) covers the application source code only. Nothing trademarks, service names, APIs, and proprietary Nothing font files (`public/fonts/Ndot57Caps-Regular.otf`, `public/fonts/NType82-Regular.otf`, and `public/fonts/NType82-Headline.otf`) remain the property of Nothing Technology Ltd. and are not granted under Apache 2.0.
+- **Icon Font**: `public/fonts/MaterialSymbolsOutlined.woff2` is bundled from Google Material Symbols under the Apache License 2.0.
