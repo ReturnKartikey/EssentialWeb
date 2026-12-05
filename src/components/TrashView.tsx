@@ -37,49 +37,53 @@ export function TrashView({
   };
 
   return (
-    <section className="mx-auto w-full max-w-[1120px] px-6 pb-32 pt-space-lg lg:px-margin">
-      <div className="mb-space-xl flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={onBack}
-            aria-label="Back to workspace"
-            className="essential-focus flex h-10 w-10 items-center justify-center rounded-full bg-surface-card text-text-primary transition-colors hover:bg-surface-subtle active:scale-[0.96]"
-          >
-            <span className="material-symbols-outlined text-[20px]">arrow_back</span>
-          </button>
-          <div>
-            <div className="flex items-center gap-2.5">
+    <section className="mx-auto w-full min-w-0 max-w-[1120px] px-4 pb-32 pt-5 sm:px-6 sm:pt-space-lg lg:px-margin">
+      <div className="mb-space-xl">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={onBack}
+              aria-label="Back to workspace"
+              className="essential-focus flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-surface-card text-text-primary transition-colors hover:bg-surface-subtle active:scale-[0.96]"
+            >
+              <span className="material-symbols-outlined text-[20px]">arrow_back</span>
+            </button>
+            <div className="hidden sm:block">
               <h1 className="font-headline-lg text-headline-lg text-text-primary">Trash</h1>
-              <span className="rounded-full bg-surface-card px-3 py-0.5 font-meta-mono text-meta-mono text-text-secondary tabular-nums">
-                {trashedCards.length}
-              </span>
+              <p className="mt-1 font-body-sm text-body-sm text-text-secondary">
+                Items remain recoverable in Nothing Cloud restore bin before permanent purge.
+              </p>
             </div>
-            <p className="mt-1 font-body-sm text-body-sm text-text-secondary">
-              Items remain recoverable in Nothing Cloud restore bin before permanent purge.
-            </p>
+          </div>
+
+          <div className="flex shrink-0 flex-wrap items-center gap-space-sm">
+            <button
+              type="button"
+              onClick={onOpenCleanupSettings}
+              className="essential-focus inline-flex h-10 items-center gap-1.5 rounded-full bg-surface-card px-4 font-label-btn text-xs text-text-primary hover:bg-surface-subtle"
+            >
+              <span className="material-symbols-outlined text-[16px]">auto_delete</span>
+              <span>Cleanup rules</span>
+            </button>
+
+            {trashedCards.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setConfirmEmptyOpen(true)}
+                className="essential-focus inline-flex h-10 items-center gap-1.5 rounded-full bg-accent-red px-4 font-label-btn text-xs text-text-primary active:scale-[0.98]"
+              >
+                Empty trash
+              </button>
+            )}
           </div>
         </div>
 
-        <div className="flex items-center gap-space-sm">
-          <button
-            type="button"
-            onClick={onOpenCleanupSettings}
-            className="essential-focus inline-flex h-10 items-center gap-1.5 rounded-full bg-surface-card px-4 font-label-btn text-xs text-text-primary hover:bg-surface-subtle"
-          >
-            <span className="material-symbols-outlined text-[16px]">auto_delete</span>
-            <span>Cleanup rules</span>
-          </button>
-
-          {trashedCards.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setConfirmEmptyOpen(true)}
-              className="essential-focus inline-flex h-10 items-center gap-1.5 rounded-full bg-accent-red px-4 font-label-btn text-xs text-text-primary active:scale-[0.98]"
-            >
-              Empty trash
-            </button>
-          )}
+        <div className="mt-4 sm:hidden">
+          <h1 className="font-headline-lg text-headline-lg text-text-primary">Trash</h1>
+          <p className="mt-1 font-body-sm text-body-sm text-text-secondary">
+            Items remain recoverable in Nothing Cloud restore bin before permanent purge.
+          </p>
         </div>
       </div>
 

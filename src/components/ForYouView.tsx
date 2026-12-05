@@ -145,7 +145,7 @@ export function ForYouView({
       <div className="flex w-full min-w-0 flex-col">
         {/* Greeting Headline */}
         <section className="mx-auto w-full max-w-[840px]">
-          <h1 className="font-headline-xl-mobile text-headline-xl-mobile font-normal tracking-[-0.01em] [word-spacing:0.08em] text-text-primary sm:font-headline-xl sm:text-headline-xl sm:tracking-[-0.01em]">
+          <h1 className="font-headline-xl-mobile text-[38px] font-normal leading-[44px] tracking-[-0.01em] [word-spacing:0.08em] text-text-primary sm:font-headline-xl sm:text-headline-xl sm:tracking-[-0.01em]">
             You have {eventHeadlineCount}
           </h1>
         </section>

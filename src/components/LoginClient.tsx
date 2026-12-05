@@ -170,14 +170,9 @@ function LoginFormContent({ allowAltAuth }: { allowAltAuth: boolean }) {
     }
   };
 
-  const handleOtpSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!otpSessionId) return;
-    const code = otpDigits.join('').trim();
-    if (code.length < 4) {
-      setError('Enter the full verification code.');
-      return;
-    }
+  const submitOtpCode = async (rawCode: string) => {
+    const code = rawCode.trim();
+    if (!otpSessionId || loading || code.length < 4) return;
 
     setError(null);
     setLoading(true);
@@ -203,6 +198,17 @@ function LoginFormContent({ allowAltAuth }: { allowAltAuth: boolean }) {
       setError('Verification failed due to a network error.');
       setLoading(false);
     }
+  };
+
+  const handleOtpSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!otpSessionId) return;
+    const code = otpDigits.join('').trim();
+    if (code.length < 4) {
+      setError('Enter the full verification code.');
+      return;
+    }
+    await submitOtpCode(code);
   };
 
   const handleResendOtp = async () => {
@@ -261,6 +267,9 @@ function LoginFormContent({ allowAltAuth }: { allowAltAuth: boolean }) {
       });
       setOtpDigits(next);
       otpInputRefs.current[Math.min(chars.length, 5)]?.focus();
+      if (next.every(Boolean)) {
+        void submitOtpCode(next.join(''));
+      }
       return;
     }
 
@@ -269,6 +278,9 @@ function LoginFormContent({ allowAltAuth }: { allowAltAuth: boolean }) {
     setOtpDigits(next);
     if (clean && index < 5) {
       otpInputRefs.current[index + 1]?.focus();
+    }
+    if (clean && next.every(Boolean)) {
+      void submitOtpCode(next.join(''));
     }
   };
 

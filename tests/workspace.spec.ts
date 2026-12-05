@@ -206,11 +206,22 @@ test.describe('Essential Space Workspace E2E Flows', () => {
     await expect(page.getByText(/You have \d+ events?/i)).toBeVisible();
     await assertNoOverflowAndCleanDock('For you');
 
-    await page.getByRole('button', { name: 'Profile' }).click();
+    await page.getByRole('button', { name: 'Profile', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Account' })).toBeVisible();
     await assertNoOverflowAndCleanDock('Profile');
 
-    await page.getByRole('button', { name: 'Search' }).click();
+    // Open Trash & verify clean alignment and zero overflow
+    await page.getByRole('button', { name: /Trash & cleanup/i }).click();
+    await expect(page.getByRole('heading', { name: 'Trash' })).toBeVisible();
+    await assertNoOverflowAndCleanDock('Trash');
+    await page.getByRole('button', { name: 'Back to workspace' }).click();
+
+    // Open Essential Web Privacy & verify clean alignment and zero overflow
+    await page.getByRole('button', { name: /Essential Web Privacy/i }).click();
+    await expect(page.getByRole('heading', { name: 'Essential Web Privacy' })).toBeVisible();
+    await assertNoOverflowAndCleanDock('Essential Web Privacy');
+
+    await page.getByRole('button', { name: 'Search', exact: true }).click();
     const searchDialog = page.getByRole('dialog', { name: 'Global Search' });
     await expect(searchDialog).toBeVisible();
     const searchOverflow = await page.evaluate(
@@ -218,5 +229,20 @@ test.describe('Essential Space Workspace E2E Flows', () => {
     );
     expect(searchOverflow).toBeLessThanOrEqual(0);
     await searchDialog.getByRole('button', { name: 'Close search' }).click();
+  });
+
+  test('2FA OTP auto-submits immediately after entering the 6th digit', async ({ page }) => {
+    await page.goto('/login');
+    await page.getByPlaceholder('Email').fill('a@gmail.com');
+    await page.getByPlaceholder('Password').fill('a');
+    await page.getByRole('button', { name: /^Sign in$/i }).click();
+
+    await expect(page.getByRole('heading', { name: 'Verify identity' })).toBeVisible();
+    for (let i = 0; i < 6; i++) {
+      await page.getByLabel(`Verification digit ${i + 1}`).fill('1');
+    }
+
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page.getByRole('heading', { name: 'COLLECTIONS' })).toBeVisible();
   });
 });

@@ -35,15 +35,15 @@ export function FloatingDock({
         aria-label="Primary workspace navigation"
         className="pointer-events-none fixed inset-x-0 bottom-[max(1rem,env(safe-area-inset-bottom))] z-50 flex justify-center px-3 sm:bottom-7 sm:px-4"
       >
-        <div className="pointer-events-none flex max-w-full items-center justify-center gap-1.5 sm:gap-space-sm">
+        <div className="pointer-events-none flex max-w-full items-center justify-center gap-2 sm:gap-space-sm">
           {/* Left circular profile button */}
           <button
             type="button"
             onClick={onOpenProfile}
             aria-label="Profile"
-            className={`essential-focus pointer-events-auto relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-text-primary transition-[background-color,transform,border-color] duration-150 hover:border-white/[0.28] hover:bg-white/[0.06] active:scale-[0.98] sm:h-12 sm:w-12 ${dockPillSurface}`}
+            className={`essential-focus pointer-events-auto relative flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-text-primary transition-[background-color,transform,border-color] duration-150 hover:border-white/[0.28] hover:bg-white/[0.06] active:scale-[0.98] ${dockPillSurface}`}
           >
-            <span className="font-ndot text-sm leading-none tracking-widest">
+            <span className="font-ndot text-[15px] leading-none text-center">
               {initial}
             </span>
             {hasWarningDot && (
@@ -57,7 +57,7 @@ export function FloatingDock({
           {/* Center navigation capsule with sliding GPU indicator */}
           <nav
             aria-label="Main workspaces"
-            className={`pointer-events-auto relative grid h-12 shrink-0 grid-cols-2 items-center rounded-full p-1 sm:h-14 ${dockPillSurface}`}
+            className={`pointer-events-auto relative grid h-14 shrink-0 grid-cols-2 items-center rounded-full p-1 ${dockPillSurface}`}
           >
             <span
               aria-hidden="true"
@@ -78,13 +78,13 @@ export function FloatingDock({
               type="button"
               onClick={onSelectForYou}
               aria-current={activeTab === 'for_you' ? 'page' : undefined}
-              className={`essential-focus relative z-10 flex h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3 font-label-btn text-[13px] transition-[color,transform] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] active:scale-[0.97] sm:h-12 sm:gap-space-sm sm:px-space-md sm:text-label-btn ${
+              className={`essential-focus relative z-10 flex h-12 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 font-label-btn text-[14px] transition-[color,transform] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] active:scale-[0.97] sm:gap-space-sm sm:px-space-md sm:text-label-btn ${
                 activeTab === 'for_you'
                   ? 'text-text-primary'
                   : 'text-text-secondary hover:text-text-primary'
               }`}
             >
-              <span aria-hidden="true" className="material-symbols-outlined text-[18px] sm:text-[20px]">
+              <span aria-hidden="true" className="material-symbols-outlined text-[19px] sm:text-[20px]">
                 grid_view
               </span>
               <span>For you</span>
@@ -94,13 +94,13 @@ export function FloatingDock({
               type="button"
               onClick={onSelectLibrary}
               aria-current={activeTab === 'library' ? 'page' : undefined}
-              className={`essential-focus relative z-10 flex h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3 font-label-btn text-[13px] transition-[color,transform] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] active:scale-[0.97] sm:h-12 sm:gap-space-sm sm:px-space-md sm:text-label-btn ${
+              className={`essential-focus relative z-10 flex h-12 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 font-label-btn text-[14px] transition-[color,transform] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] active:scale-[0.97] sm:gap-space-sm sm:px-space-md sm:text-label-btn ${
                 activeTab === 'library'
                   ? 'text-text-primary'
                   : 'text-text-secondary hover:text-text-primary'
               }`}
             >
-              <span aria-hidden="true" className="material-symbols-outlined text-[18px] sm:text-[20px]">
+              <span aria-hidden="true" className="material-symbols-outlined text-[19px] sm:text-[20px]">
                 more_horiz
               </span>
               <span>Library</span>
@@ -112,9 +112,9 @@ export function FloatingDock({
             type="button"
             onClick={onOpenSearch}
             aria-label="Search"
-            className={`essential-focus pointer-events-auto flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-text-primary transition-[background-color,transform,border-color] duration-150 hover:border-white/[0.28] hover:bg-white/[0.06] active:scale-[0.98] sm:h-12 sm:w-12 ${dockPillSurface}`}
+            className={`essential-focus pointer-events-auto flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-text-primary transition-[background-color,transform,border-color] duration-150 hover:border-white/[0.28] hover:bg-white/[0.06] active:scale-[0.98] ${dockPillSurface}`}
           >
-            <span aria-hidden="true" className="material-symbols-outlined text-[18px] font-light sm:text-[20px]">
+            <span aria-hidden="true" className="material-symbols-outlined text-[20px] font-light">
               search
             </span>
           </button>

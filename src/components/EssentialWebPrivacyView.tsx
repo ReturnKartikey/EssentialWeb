@@ -25,37 +25,43 @@ export function EssentialWebPrivacyView({ onBack }: EssentialWebPrivacyViewProps
     activeTab === 'all' || activeTab === tab;
 
   return (
-    <section className="mx-auto w-full max-w-[960px] px-6 pb-32 pt-space-lg">
+    <section className="mx-auto w-full min-w-0 max-w-[960px] px-4 pb-32 pt-5 sm:px-6 sm:pt-space-lg">
       {/* Top Bar */}
-      <div className="mb-space-lg flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={onBack}
-            aria-label="Back to account"
-            className="essential-focus flex h-10 w-10 items-center justify-center rounded-full bg-surface-card text-text-primary transition-colors hover:bg-surface-subtle active:scale-[0.96]"
+      <div className="mb-space-lg">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-3">
+            <button
+              type="button"
+              onClick={onBack}
+              aria-label="Back to account"
+              className="essential-focus flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-surface-card text-text-primary transition-colors hover:bg-surface-subtle active:scale-[0.96]"
+            >
+              <span className="material-symbols-outlined text-[20px]">arrow_back</span>
+            </button>
+            <h1 className="hidden font-headline-lg text-headline-lg text-text-primary sm:block">
+              Essential Web Privacy
+            </h1>
+          </div>
+
+          <a
+            href={GITHUB_REPO_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="essential-focus inline-flex h-10 shrink-0 items-center gap-2 rounded-full bg-text-primary px-4 font-label-btn text-xs text-on-primary transition-transform active:scale-[0.97]"
           >
-            <span className="material-symbols-outlined text-[20px]">arrow_back</span>
-          </button>
-          <h1 className="font-headline-lg text-headline-lg text-text-primary">
-            Essential Web Privacy
-          </h1>
+            <span className="material-symbols-outlined text-[16px]">code</span>
+            <span>GitHub Repository</span>
+            <span className="material-symbols-outlined text-[14px]">open_in_new</span>
+          </a>
         </div>
 
-        <a
-          href={GITHUB_REPO_URL}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="essential-focus inline-flex h-10 items-center gap-2 rounded-full bg-text-primary px-4 font-label-btn text-xs text-on-primary transition-transform active:scale-[0.97]"
-        >
-          <span className="material-symbols-outlined text-[16px]">code</span>
-          <span>GitHub Repository</span>
-          <span className="material-symbols-outlined text-[14px]">open_in_new</span>
-        </a>
+        <h1 className="mt-4 font-headline-lg text-[32px] leading-[38px] text-text-primary sm:hidden">
+          Essential Web Privacy
+        </h1>
       </div>
 
       {/* Overview Banner */}
-      <div className="mb-space-lg rounded-[28px] bg-surface-card p-6 sm:p-7">
+      <div className="mb-space-lg rounded-[24px] bg-surface-card p-4 sm:rounded-[28px] sm:p-7">
         <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
           <div className="max-w-[620px]">
             <p className="font-section-label text-section-label uppercase text-text-secondary">
@@ -120,7 +126,7 @@ export function EssentialWebPrivacyView({ onBack }: EssentialWebPrivacyViewProps
       <div
         role="tablist"
         aria-label="Legal and privacy sections"
-        className="no-scrollbar mb-space-xl flex items-center gap-space-sm overflow-x-auto pb-1"
+        className="no-scrollbar -mx-4 mb-space-xl flex items-center gap-space-sm overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0"
       >
         {TABS.map((tab) => {
           const active = activeTab === tab.id;
