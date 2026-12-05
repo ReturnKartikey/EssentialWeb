@@ -224,4 +224,27 @@ test.describe('API Route Security, Auth & SSRF/CSRF Invariants', () => {
       await ctx.dispose();
     }
   });
+
+  test('SEO endpoints & OpenGraph social snippet cards respond 200 without auth redirect', async ({
+    request,
+  }) => {
+    for (const path of [
+      '/robots.txt',
+      '/sitemap.xml',
+      '/manifest.webmanifest',
+      '/opengraph-image',
+      '/twitter-image',
+    ]) {
+      const res = await request.get(path, { maxRedirects: 0 });
+      expect(res.status(), `Expected 200 for ${path}`).toBe(200);
+    }
+
+    const ogImg = await request.get('/opengraph-image');
+    expect(ogImg.headers()['content-type']).toContain('image/png');
+
+    const loginHtml = await (await request.get('/login')).text();
+    expect(loginHtml).toContain('property="og:image"');
+    expect(loginHtml).toContain('name="twitter:card"');
+    expect(loginHtml).toContain('application/ld+json');
+  });
 });

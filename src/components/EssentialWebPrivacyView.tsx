@@ -70,8 +70,8 @@ export function EssentialWebPrivacyView({ onBack }: EssentialWebPrivacyViewProps
             <p className="mt-2 font-body-md text-body-md text-text-primary">
               Essential Web is an independent, open-source companion for Nothing Essential Space.
               Your notes, images, and voice memos live locally in your browser and sync directly
-              with Nothing Cloud only when signed in — with zero analytics, trackers, or external
-              databases.
+              with Nothing Cloud only when signed in — with privacy-safe aggregate traffic metrics
+              only (when enabled) and zero note tracking or external databases.
             </p>
           </div>
 
@@ -80,7 +80,7 @@ export function EssentialWebPrivacyView({ onBack }: EssentialWebPrivacyViewProps
               LAST UPDATED
             </p>
             <p className="mt-0.5 font-meta-mono text-body-sm text-text-primary tabular-nums">
-              Nov 30, 2026
+              Dec 6, 2026
             </p>
           </div>
         </div>
@@ -90,8 +90,8 @@ export function EssentialWebPrivacyView({ onBack }: EssentialWebPrivacyViewProps
           {[
             {
               icon: 'visibility_off',
-              title: 'Zero Analytics',
-              desc: 'No telemetry, ads, or third-party tracking scripts.',
+              title: 'Privacy-Safe Metrics',
+              desc: 'Optional aggregate GA4 pageviews; never notes, searches, or tokens.',
             },
             {
               icon: 'storage',
@@ -245,13 +245,14 @@ export function EssentialWebPrivacyView({ onBack }: EssentialWebPrivacyViewProps
 
               <div className="p-space-lg">
                 <h3 className="font-body-md text-body-md font-medium text-text-primary">
-                  No Tracking or Advertising Cookies
+                  Aggregate Traffic Analytics &amp; Zero Ad Tracking
                 </h3>
                 <p className="mt-1.5 font-body-sm text-body-sm leading-relaxed text-text-secondary">
-                  We never set analytics, advertising, fingerprinting, or cross-site behavioral
-                  cookies, so no cookie consent banner is required. Logging out immediately
-                  invalidates and clears both{' '}
-                  <span className="text-text-primary">nothing_session</span> and{' '}
+                  We never serve ads or sell user data. When Google Analytics (GA4) is configured by
+                  the host, it records aggregate pageviews with IP anonymization enabled and scrubs
+                  sensitive query parameters before logging. Your notes, tags, files, and Nothing
+                  credentials are never shared with analytics. Logging out immediately invalidates
+                  and clears both <span className="text-text-primary">nothing_session</span> and{' '}
                   <span className="text-text-primary">nothing_otp_flow</span> from your browser.
                 </p>
               </div>

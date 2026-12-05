@@ -25,6 +25,11 @@ export async function proxy(req: NextRequest) {
     pathname.startsWith('/apple-icon') ||
     pathname.startsWith('/apple-touch-icon') ||
     pathname.startsWith('/favicon') ||
+    pathname === '/robots.txt' ||
+    pathname === '/sitemap.xml' ||
+    pathname === '/manifest.webmanifest' ||
+    pathname.startsWith('/opengraph-image') ||
+    pathname.startsWith('/twitter-image') ||
     pathname === '/manifest.json' ||
     pathname.endsWith('.png') ||
     pathname.endsWith('.jpg') ||
