@@ -6,6 +6,143 @@ import Link from 'next/link';
 
 type LoginMode = 'email' | 'token';
 
+function LoginBackdrop() {
+  const waveformHeights = [10, 18, 12, 22, 15, 24, 14, 19, 11, 20, 13, 17, 9, 14];
+
+  return (
+    <div
+      aria-hidden="true"
+      className="pointer-events-none fixed inset-0 overflow-hidden select-none"
+    >
+      {/* Drifting monochrome Essential Space card silhouettes */}
+      <div className="absolute inset-0 blur-[3.5px] opacity-85 sm:blur-[4px]">
+        {/* Top-Left: Voice Recording Card */}
+        <div className="animate-float-slow-a absolute -left-6 top-[8%] w-[240px] rounded-[24px] border border-white/[0.14] bg-[#1c1c20] p-4 sm:left-[6%] sm:top-[11%] sm:w-[270px]">
+          <div className="mb-3 flex items-center gap-2.5 rounded-2xl border border-white/[0.08] bg-[#0b0b0c] px-2.5 py-2">
+            <span className="h-6 w-6 shrink-0 rounded-full bg-white/90" />
+            <div className="flex flex-1 items-center justify-between gap-1">
+              {waveformHeights.map((h, idx) => (
+                <span
+                  key={idx}
+                  className={`w-[2px] rounded-full ${
+                    idx === 5
+                      ? 'bg-accent-red'
+                      : idx < 5
+                        ? 'bg-white/90'
+                        : 'bg-white/35'
+                  }`}
+                  style={{ height: `${h}px` }}
+                />
+              ))}
+            </div>
+          </div>
+          <div className="space-y-2">
+            <div className="h-3 w-3/4 rounded-full bg-white/25" />
+            <div className="h-2.5 w-full rounded-full bg-white/15" />
+            <div className="h-2.5 w-2/3 rounded-full bg-white/15" />
+          </div>
+        </div>
+
+        {/* Top-Right: Tasks & Reminders Card */}
+        <div className="animate-float-slow-b absolute -right-8 top-[10%] w-[230px] rounded-[24px] border border-white/[0.14] bg-[#1c1c20] p-4 sm:right-[7%] sm:top-[13%] sm:w-[265px]">
+          <div className="mb-3 flex items-center justify-between">
+            <span className="h-2 w-16 rounded-full bg-white/30" />
+            <span className="h-2 w-2 rounded-full bg-accent-red" />
+          </div>
+          <div className="space-y-2.5">
+            <div className="flex items-center gap-2.5">
+              <span className="h-4 w-4 rounded-[5px] bg-white/85" />
+              <span className="h-2.5 w-36 rounded-full bg-white/25" />
+            </div>
+            <div className="flex items-center gap-2.5">
+              <span className="h-4 w-4 rounded-[5px] border border-white/35" />
+              <span className="h-2.5 w-44 rounded-full bg-white/20" />
+            </div>
+            <div className="flex items-center gap-2.5">
+              <span className="h-4 w-4 rounded-[5px] border border-white/35" />
+              <span className="h-2.5 w-28 rounded-full bg-white/20" />
+            </div>
+          </div>
+          <div className="mt-4 flex gap-1.5">
+            <span className="h-5 w-14 rounded-full bg-white/[0.12]" />
+            <span className="h-5 w-12 rounded-full bg-white/[0.12]" />
+          </div>
+        </div>
+
+        {/* Bottom-Left: Screenshot / Editorial Capture Card */}
+        <div
+          className="animate-float-slow-c absolute -left-6 bottom-[8%] hidden w-[250px] rounded-[24px] border border-white/[0.14] bg-[#1c1c20] p-4 sm:left-[9%] sm:bottom-[10%] sm:block sm:w-[275px]"
+          style={{ animationDelay: '-4s' }}
+        >
+          <div className="mb-3 h-24 w-full rounded-[16px] border border-white/[0.08] bg-gradient-to-br from-white/[0.14] via-white/[0.05] to-transparent" />
+          <div className="space-y-2">
+            <div className="h-3.5 w-4/5 rounded-full bg-white/25" />
+            <div className="h-2.5 w-full rounded-full bg-white/15" />
+          </div>
+          <div className="mt-3 flex items-center justify-between">
+            <span className="h-4 w-16 rounded-full bg-white/[0.12]" />
+            <span className="h-2 w-10 rounded-full bg-white/20" />
+          </div>
+        </div>
+
+        {/* Bottom-Right: Upcoming Event & Note Card */}
+        <div
+          className="animate-float-slow-a absolute -right-6 bottom-[10%] w-[235px] rounded-[24px] border border-white/[0.14] bg-[#1c1c20] p-4 sm:right-[9%] sm:bottom-[12%] sm:w-[260px]"
+          style={{ animationDelay: '-6s' }}
+        >
+          <div className="mb-3 flex items-center gap-2">
+            <span className="h-2 w-2 rounded-full bg-accent-red" />
+            <span className="h-2 w-20 rounded-full bg-white/30" />
+          </div>
+          <div className="space-y-2">
+            <div className="h-3.5 w-2/3 rounded-full bg-white/30" />
+            <div className="h-2.5 w-full rounded-full bg-white/15" />
+            <div className="h-2.5 w-5/6 rounded-full bg-white/15" />
+          </div>
+          <div className="mt-4 flex gap-2">
+            <span className="h-5 w-16 rounded-full bg-white/[0.12]" />
+            <span className="h-5 w-14 rounded-full bg-white/[0.12]" />
+          </div>
+        </div>
+
+        {/* Far-Mid Flank Accents on Large Desktop */}
+        <div
+          className="animate-float-slow-c absolute left-[18%] top-[50%] hidden h-[110px] w-[195px] rounded-[22px] border border-white/[0.1] bg-[#19191d] p-3.5 xl:block"
+          style={{ animationDelay: '-9s' }}
+        >
+          <div className="mb-2 h-2 w-12 rounded-full bg-white/25" />
+          <div className="space-y-2">
+            <div className="h-2.5 w-full rounded-full bg-white/20" />
+            <div className="h-2.5 w-3/4 rounded-full bg-white/15" />
+          </div>
+        </div>
+        <div
+          className="animate-float-slow-b absolute right-[17%] top-[47%] hidden h-[110px] w-[195px] rounded-[22px] border border-white/[0.1] bg-[#19191d] p-3.5 xl:block"
+          style={{ animationDelay: '-3s' }}
+        >
+          <div className="mb-2.5 flex items-center justify-between">
+            <span className="h-2 w-14 rounded-full bg-white/25" />
+            <span className="h-1.5 w-1.5 rounded-full bg-accent-red" />
+          </div>
+          <div className="space-y-2">
+            <div className="h-2.5 w-5/6 rounded-full bg-white/20" />
+            <div className="h-2.5 w-2/3 rounded-full bg-white/15" />
+          </div>
+        </div>
+      </div>
+
+      {/* Dark frosted glass vignette keeping center OLED-crisp behind inputs */}
+      <div
+        className="absolute inset-0 backdrop-blur-[1.5px]"
+        style={{
+          background:
+            'radial-gradient(ellipse 52% 48% at 50% 50%, rgba(0, 0, 0, 0.84) 0%, rgba(0, 0, 0, 0.36) 54%, rgba(0, 0, 0, 0.78) 100%)',
+        }}
+      />
+    </div>
+  );
+}
+
 function DotMatrixEssentialLogo() {
   return (
     <img
@@ -15,6 +152,33 @@ function DotMatrixEssentialLogo() {
       height={88}
       className="mb-5 h-[88px] w-[88px] rounded-2xl object-contain"
     />
+  );
+}
+
+function InlineSpinner() {
+  return (
+    <svg
+      className="h-4 w-4 animate-spin"
+      viewBox="0 0 24 24"
+      fill="none"
+      aria-hidden="true"
+    >
+      <circle
+        className="opacity-25"
+        cx="12"
+        cy="12"
+        r="9"
+        stroke="currentColor"
+        strokeWidth="2.5"
+      />
+      <path
+        className="opacity-90"
+        d="M12 3a9 9 0 0 1 9 9"
+        stroke="currentColor"
+        strokeWidth="2.5"
+        strokeLinecap="round"
+      />
+    </svg>
   );
 }
 
@@ -300,12 +464,13 @@ function LoginFormContent({ allowAltAuth }: { allowAltAuth: boolean }) {
 
   if (otpSessionId) {
     return (
-      <main className="flex min-h-screen flex-col items-center justify-center bg-canvas px-4 py-12">
-        <div className="mb-8 flex flex-col items-center text-center">
+      <main className="relative flex min-h-screen flex-col items-center justify-center overflow-hidden bg-canvas px-4 py-12">
+        <LoginBackdrop />
+        <div className="relative z-10 mb-8 flex flex-col items-center text-center">
           <DotMatrixEssentialLogo />
         </div>
 
-        <div className="animate-essential-in w-full max-w-[480px] rounded-[28px] bg-surface-card p-space-lg sm:p-space-xl">
+        <div className="animate-essential-in relative z-10 w-full max-w-[480px] rounded-[28px] bg-surface-card p-space-lg sm:p-space-xl">
           <div className="mb-8 text-center">
             <h1 className="font-headline-xl-mobile text-headline-xl-mobile text-text-primary">
               Verify identity
@@ -353,9 +518,10 @@ function LoginFormContent({ allowAltAuth }: { allowAltAuth: boolean }) {
             <button
               type="submit"
               disabled={loading || otpDigits.join('').length < 4}
-              className="essential-focus h-[48px] w-full rounded-full bg-text-primary font-label-btn text-label-btn text-surface-container-lowest transition-all active:scale-[0.99] disabled:opacity-40"
+              className="essential-focus hover-fade inline-flex h-[48px] w-full items-center justify-center gap-2 rounded-full bg-text-primary font-label-btn text-label-btn text-surface-container-lowest transition-[transform,opacity] duration-150 ease-[cubic-bezier(0.16,1,0.3,1)] active:translate-y-[0.5px] active:scale-[0.98] disabled:opacity-40"
             >
-              {loading ? 'Verifying...' : 'Verify & Continue'}
+              {loading && <InlineSpinner />}
+              <span>{loading ? 'Verifying...' : 'Verify & Continue'}</span>
             </button>
           </form>
 
@@ -369,7 +535,7 @@ function LoginFormContent({ allowAltAuth }: { allowAltAuth: boolean }) {
               type="button"
               onClick={() => void handleResendOtp()}
               disabled={resendCooldown > 0}
-              className="essential-focus font-body-sm text-body-sm text-text-secondary hover:text-text-primary disabled:opacity-40"
+              className="essential-focus hover-ink-primary font-body-sm text-body-sm text-text-secondary transition-colors duration-150 disabled:opacity-40"
             >
               Resend code
             </button>
@@ -379,7 +545,7 @@ function LoginFormContent({ allowAltAuth }: { allowAltAuth: boolean }) {
                 setOtpSessionId(null);
                 setError(null);
               }}
-              className="essential-focus font-body-sm text-body-sm text-text-tertiary hover:text-text-primary"
+              className="essential-focus hover-ink-primary font-body-sm text-body-sm text-text-tertiary transition-colors duration-150"
             >
               ← Back to sign in
             </button>
@@ -390,8 +556,9 @@ function LoginFormContent({ allowAltAuth }: { allowAltAuth: boolean }) {
   }
 
   return (
-    <main className="flex min-h-screen w-full items-center justify-center bg-canvas px-6">
-      <div className="mx-auto flex w-full max-w-[400px] flex-col items-center">
+    <main className="relative flex min-h-screen w-full items-center justify-center overflow-hidden bg-canvas px-6">
+      <LoginBackdrop />
+      <div className="animate-essential-in relative z-10 mx-auto flex w-full max-w-[400px] flex-col items-center">
         <div className="mb-10 flex flex-col items-center">
           <DotMatrixEssentialLogo />
           <p className="text-center font-body-md text-body-md text-text-secondary">
@@ -454,8 +621,9 @@ function LoginFormContent({ allowAltAuth }: { allowAltAuth: boolean }) {
                 <button
                   type="button"
                   onClick={() => setShowPassword((prev) => !prev)}
-                  aria-label="Toggle password visibility"
-                  className="essential-focus absolute right-4 flex h-8 w-8 items-center justify-center rounded-full text-text-tertiary transition-colors hover:text-text-primary"
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  aria-pressed={showPassword}
+                  className="essential-focus hover-ink-primary absolute right-4 flex h-8 w-8 items-center justify-center rounded-full text-text-tertiary transition-[color,transform] duration-150 active:scale-[0.94]"
                 >
                   <EyeIcon visible={showPassword} />
                 </button>
@@ -465,7 +633,7 @@ function LoginFormContent({ allowAltAuth }: { allowAltAuth: boolean }) {
                   href="https://account.nothing.tech"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="essential-focus font-body-sm text-xs text-text-tertiary transition-colors hover:text-text-primary"
+                  className="essential-focus hover-ink-primary font-body-sm text-xs text-text-tertiary transition-colors duration-150"
                 >
                   Forgot password?
                 </a>
@@ -476,9 +644,10 @@ function LoginFormContent({ allowAltAuth }: { allowAltAuth: boolean }) {
               <button
                 type="submit"
                 disabled={loading}
-                className="essential-focus h-[48px] w-full rounded-full bg-text-primary font-label-btn text-label-btn text-surface-container-lowest transition-all hover:opacity-90 active:scale-[0.99] disabled:opacity-50"
+                className="essential-focus hover-fade inline-flex h-[48px] w-full items-center justify-center gap-2 rounded-full bg-text-primary font-label-btn text-label-btn text-surface-container-lowest transition-[transform,opacity] duration-150 ease-[cubic-bezier(0.16,1,0.3,1)] active:translate-y-[0.5px] active:scale-[0.98] disabled:opacity-50"
               >
-                {loading ? 'Signing in...' : 'Sign in'}
+                {loading && <InlineSpinner />}
+                <span>{loading ? 'Signing in...' : 'Sign in'}</span>
               </button>
 
               {allowAltAuth && (
@@ -487,7 +656,7 @@ function LoginFormContent({ allowAltAuth }: { allowAltAuth: boolean }) {
                     type="button"
                     disabled={loading}
                     onClick={() => void handleDemoMode()}
-                    className="essential-focus font-body-sm text-body-sm text-text-secondary transition-colors hover:text-text-primary disabled:opacity-50"
+                    className="essential-focus hover-ink-primary font-body-sm text-body-sm text-text-secondary transition-colors duration-150 disabled:opacity-50"
                   >
                     Try demo mode
                   </button>
@@ -498,7 +667,7 @@ function LoginFormContent({ allowAltAuth }: { allowAltAuth: boolean }) {
                       setMode('token');
                       setError(null);
                     }}
-                    className="essential-focus font-meta-mono text-badge-mono text-text-tertiary transition-colors hover:text-text-secondary"
+                    className="essential-focus hover-ink-secondary font-meta-mono text-badge-mono text-text-tertiary transition-colors duration-150"
                   >
                     Use Access Token instead
                   </button>
@@ -545,9 +714,10 @@ function LoginFormContent({ allowAltAuth }: { allowAltAuth: boolean }) {
               <button
                 type="submit"
                 disabled={loading}
-                className="essential-focus h-[48px] w-full rounded-full bg-text-primary font-label-btn text-label-btn text-surface-container-lowest transition-all hover:opacity-90 active:scale-[0.99] disabled:opacity-50"
+                className="essential-focus hover-fade inline-flex h-[48px] w-full items-center justify-center gap-2 rounded-full bg-text-primary font-label-btn text-label-btn text-surface-container-lowest transition-[transform,opacity] duration-150 ease-[cubic-bezier(0.16,1,0.3,1)] active:translate-y-[0.5px] active:scale-[0.98] disabled:opacity-50"
               >
-                {loading ? 'Verifying Token...' : 'Connect with Token'}
+                {loading && <InlineSpinner />}
+                <span>{loading ? 'Verifying Token...' : 'Connect with Token'}</span>
               </button>
 
               <p className="text-center font-body-sm text-body-sm text-text-tertiary">
@@ -563,7 +733,7 @@ function LoginFormContent({ allowAltAuth }: { allowAltAuth: boolean }) {
                   setMode('email');
                   setError(null);
                 }}
-                className="essential-focus font-body-sm text-body-sm text-text-secondary transition-colors hover:text-text-primary"
+                className="essential-focus hover-ink-primary font-body-sm text-body-sm text-text-secondary transition-colors duration-150"
               >
                 ← Back to email sign in
               </button>

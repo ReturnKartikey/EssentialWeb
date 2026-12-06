@@ -244,7 +244,7 @@
 }
 
 .animate-essential-in {
-  animation: essentialPopIn 180ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: essentialPopIn 200ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 @keyframes essentialViewEnter {
@@ -280,6 +280,54 @@
   animation: essentialViewEnter 280ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+@keyframes essentialFloatSlowA {
+  0%, 100% {
+    transform: translate3d(0px, 0px, 0) rotate(-4deg);
+  }
+  33% {
+    transform: translate3d(26px, -22px, 0) rotate(-1.5deg);
+  }
+  66% {
+    transform: translate3d(-12px, -32px, 0) rotate(-5.5deg);
+  }
+}
+
+@keyframes essentialFloatSlowB {
+  0%, 100% {
+    transform: translate3d(0px, 0px, 0) rotate(4deg);
+  }
+  33% {
+    transform: translate3d(-28px, 20px, 0) rotate(1.5deg);
+  }
+  66% {
+    transform: translate3d(14px, 30px, 0) rotate(5.5deg);
+  }
+}
+
+@keyframes essentialFloatSlowC {
+  0%, 100% {
+    transform: translate3d(0px, 0px, 0) rotate(-2deg);
+  }
+  50% {
+    transform: translate3d(24px, 26px, 0) rotate(2deg);
+  }
+}
+
+.animate-float-slow-a {
+  animation: essentialFloatSlowA 11s ease-in-out infinite;
+  will-change: transform;
+}
+
+.animate-float-slow-b {
+  animation: essentialFloatSlowB 13s ease-in-out infinite;
+  will-change: transform;
+}
+
+.animate-float-slow-c {
+  animation: essentialFloatSlowC 15s ease-in-out infinite;
+  will-change: transform;
+}
+
 .animate-slide-to-library {
   animation: essentialSlideToLibrary 750ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
@@ -297,6 +345,9 @@
 @media (prefers-reduced-motion: reduce) {
   .animate-essential-in,
   .animate-view-enter,
+  .animate-float-slow-a,
+  .animate-float-slow-b,
+  .animate-float-slow-c,
   .animate-slide-to-library,
   .animate-slide-to-for-you {
     animation: none;
@@ -317,6 +368,15 @@
   }
   .hover-surface:hover {
     background-color: var(--surface-subtle);
+  }
+  .hover-fade:hover:not(:disabled) {
+    opacity: 0.9;
+  }
+  .hover-ink-primary:hover:not(:disabled) {
+    color: var(--text-primary);
+  }
+  .hover-ink-secondary:hover:not(:disabled) {
+    color: var(--text-secondary);
   }
 }
 
