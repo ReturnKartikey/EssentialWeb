@@ -6,6 +6,7 @@ import { WorkspaceHeader } from '@/components/WorkspaceHeader';
 import { FloatingDock } from '@/components/FloatingDock';
 import { LibraryView } from '@/components/LibraryView';
 import { ForYouView } from '@/components/ForYouView';
+import { PrimaryTabSlider } from '@/components/PrimaryTabSlider';
 import { SearchOverlay } from '@/components/SearchOverlay';
 import { EventsView } from '@/components/EventsView';
 import { CollectionDetailView } from '@/components/CollectionDetailView';
@@ -276,55 +277,51 @@ function EssentialWorkspace() {
       />
 
       <main className="min-w-0 w-full">
-        <div
-          className={view.type === 'library' ? 'animate-view-enter block' : 'hidden'}
-          aria-hidden={view.type !== 'library'}
-        >
-          <LibraryView
-            filtersEnabled={filtersEnabled}
-            activeFilter={libraryFilter}
-            selectedTag={libraryTag}
-            sortOrder={librarySortOrder}
-            onChangeFilter={setLibraryFilter}
-            onChangeSelectedTag={setLibraryTag}
-            onChangeSortOrder={setLibrarySortOrder}
-            selectionMode={selectionMode}
-            selectedIds={selectedIds}
-            onToggleSelect={toggleSelectCard}
-            onClearSelection={() => {
-              setSelectedIds(new Set());
-              setSelectionMode(false);
-            }}
-            onOpenNote={openNote}
-            onOpenCollection={(collectionId) => {
-              saveCurrentScroll(view);
-              navigateTo({ type: 'collection', collectionId });
-            }}
-            onOpenAddToCollection={(cardIds) =>
-              setCollectionSheetState({ open: true, cardIds, targetCollectionId: null })
-            }
-            onOpenCreateCapture={() => setCaptureOpen(true)}
-            onRequestBulkTrash={(cardIds) => setPendingBulkTrashIds(cardIds)}
-          />
-        </div>
-
-        <div
-          className={view.type === 'for_you' ? 'animate-view-enter block' : 'hidden'}
-          aria-hidden={view.type !== 'for_you'}
-        >
-          <ForYouView
-            onOpenNote={openNote}
-            onOpenEvents={() => {
-              saveCurrentScroll(view);
-              navigateTo({ type: 'events' });
-            }}
-            onOpenCreateTask={() => setTaskModalState({ open: true, defaultIsEvent: false })}
-            onOpenCollection={(collectionId) => {
-              saveCurrentScroll(view);
-              navigateTo({ type: 'collection', collectionId });
-            }}
-          />
-        </div>
+        <PrimaryTabSlider
+          viewType={view.type}
+          forYou={
+            <ForYouView
+              onOpenNote={openNote}
+              onOpenEvents={() => {
+                saveCurrentScroll(view);
+                navigateTo({ type: 'events' });
+              }}
+              onOpenCreateTask={() => setTaskModalState({ open: true, defaultIsEvent: false })}
+              onOpenCollection={(collectionId) => {
+                saveCurrentScroll(view);
+                navigateTo({ type: 'collection', collectionId });
+              }}
+            />
+          }
+          library={
+            <LibraryView
+              filtersEnabled={filtersEnabled}
+              activeFilter={libraryFilter}
+              selectedTag={libraryTag}
+              sortOrder={librarySortOrder}
+              onChangeFilter={setLibraryFilter}
+              onChangeSelectedTag={setLibraryTag}
+              onChangeSortOrder={setLibrarySortOrder}
+              selectionMode={selectionMode}
+              selectedIds={selectedIds}
+              onToggleSelect={toggleSelectCard}
+              onClearSelection={() => {
+                setSelectedIds(new Set());
+                setSelectionMode(false);
+              }}
+              onOpenNote={openNote}
+              onOpenCollection={(collectionId) => {
+                saveCurrentScroll(view);
+                navigateTo({ type: 'collection', collectionId });
+              }}
+              onOpenAddToCollection={(cardIds) =>
+                setCollectionSheetState({ open: true, cardIds, targetCollectionId: null })
+              }
+              onOpenCreateCapture={() => setCaptureOpen(true)}
+              onRequestBulkTrash={(cardIds) => setPendingBulkTrashIds(cardIds)}
+            />
+          }
+        />
 
         {view.type !== 'library' && view.type !== 'for_you' && (
           <div key={viewTransitionKey} className="animate-view-enter">

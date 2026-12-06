@@ -21,7 +21,7 @@ interface CaptureCardProps {
   onToggleTodo: (cardId: string, eventId: string) => void;
 }
 
-export function CaptureCard({
+export const CaptureCard = React.memo(function CaptureCard({
   card,
   selectionMode,
   isSelected,
@@ -373,4 +373,4 @@ export function CaptureCard({
       </div>
     </article>
   );
-}
+});

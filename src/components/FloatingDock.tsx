@@ -69,7 +69,7 @@ export function FloatingDock({
                       ? 'translate3d(0%, 0, 0) scale(1)'
                       : 'translate3d(50%, 0, 0) scale(0.95)',
               }}
-              className={`pointer-events-none absolute bottom-1 left-1 top-1 w-[calc(50%-4px)] rounded-full bg-white/[0.1] shadow-[0_2px_8px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.16)] ring-1 ring-inset ring-white/[0.18] transition-[transform,opacity] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none ${
+              className={`pointer-events-none absolute bottom-1 left-1 top-1 w-[calc(50%-4px)] rounded-full bg-white/[0.1] shadow-[0_2px_8px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.16)] ring-1 ring-inset ring-white/[0.18] will-change-transform transition-[transform,opacity] duration-[750ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
                 activeTab === 'other' ? 'opacity-0' : 'opacity-100'
               }`}
             />
@@ -78,7 +78,7 @@ export function FloatingDock({
               type="button"
               onClick={onSelectForYou}
               aria-current={activeTab === 'for_you' ? 'page' : undefined}
-              className={`essential-focus relative z-10 flex h-12 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 font-label-btn text-[14px] transition-[color,transform] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] active:scale-[0.97] sm:gap-space-sm sm:px-space-md sm:text-label-btn ${
+              className={`essential-focus relative z-10 flex h-12 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 font-label-btn text-[14px] transition-[color,transform] duration-[750ms] ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.97] sm:gap-space-sm sm:px-space-md sm:text-label-btn ${
                 activeTab === 'for_you'
                   ? 'text-text-primary'
                   : 'text-text-secondary hover:text-text-primary'
@@ -94,7 +94,7 @@ export function FloatingDock({
               type="button"
               onClick={onSelectLibrary}
               aria-current={activeTab === 'library' ? 'page' : undefined}
-              className={`essential-focus relative z-10 flex h-12 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 font-label-btn text-[14px] transition-[color,transform] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] active:scale-[0.97] sm:gap-space-sm sm:px-space-md sm:text-label-btn ${
+              className={`essential-focus relative z-10 flex h-12 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 font-label-btn text-[14px] transition-[color,transform] duration-[750ms] ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.97] sm:gap-space-sm sm:px-space-md sm:text-label-btn ${
                 activeTab === 'library'
                   ? 'text-text-primary'
                   : 'text-text-secondary hover:text-text-primary'

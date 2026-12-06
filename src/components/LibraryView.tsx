@@ -41,7 +41,7 @@ const FILTER_DEFS: Array<{ key: LibraryFilterKey; label: string }> = [
   { key: 'TODO', label: 'Tasks' },
 ];
 
-export function LibraryView({
+export const LibraryView = React.memo(function LibraryView({
   filtersEnabled,
   activeFilter,
   selectedTag,
@@ -433,4 +433,4 @@ export function LibraryView({
       )}
     </div>
   );
-}
+});

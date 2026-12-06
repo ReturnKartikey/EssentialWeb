@@ -17,7 +17,7 @@ interface ForYouViewProps {
   onOpenCollection: (collectionId: string) => void;
 }
 
-export function ForYouView({
+export const ForYouView = React.memo(function ForYouView({
   onOpenNote,
   onOpenEvents,
   onOpenCreateTask,
@@ -476,4 +476,4 @@ export function ForYouView({
       </div>
     </div>
   );
-}
+});

@@ -29,6 +29,7 @@ const inter = Inter({
 const siteUrl = getSiteUrl();
 const gaMeasurementId = getGaMeasurementId();
 
+const TAB_TITLE = 'Essential Space Web';
 const APP_TITLE = 'Essential Space Web — Monochrome Companion for Nothing Phone';
 const APP_DESCRIPTION =
   'Unofficial open-source desktop and mobile web companion for Nothing Phone Essential Space. Sync notes, screenshots, voice memos, events, tasks, and collections with offline-first IndexedDB.';
@@ -36,7 +37,7 @@ const APP_DESCRIPTION =
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
   title: {
-    default: APP_TITLE,
+    default: TAB_TITLE,
     template: '%s | Essential Space Web',
   },
   description: APP_DESCRIPTION,
