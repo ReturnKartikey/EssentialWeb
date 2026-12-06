@@ -158,8 +158,9 @@ test.describe('Essential Space Workspace E2E Flows', () => {
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await page.getByText('Real Audio Waveform Memo').first().click();
     await expect(page).toHaveURL(/\?view=note&id=/);
-    await expect(page.getByRole('slider', { name: /Seek voice recording waveform/i })).toBeVisible();
-    await expect(page.getByText('00:00 / 00:02')).toBeVisible();
+    const waveSlider = page.getByRole('slider', { name: /Seek voice recording waveform/i });
+    await expect(waveSlider).toBeVisible();
+    await expect(waveSlider).toHaveAttribute('aria-valuetext', '00:00 of 00:02');
 
     // Refresh preserves exact deep-linked note view
     await page.reload();

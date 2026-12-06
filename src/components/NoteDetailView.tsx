@@ -193,6 +193,20 @@ export function NoteDetailView({
   }, [activeAudioCardId, activeAudioUri]);
 
   useEffect(() => {
+    if (!audioPlaying) return;
+    let rafId = 0;
+    const syncTime = () => {
+      const el = audioRef.current;
+      if (el && !el.paused) {
+        setAudioCurrentTime(el.currentTime || 0);
+        rafId = window.requestAnimationFrame(syncTime);
+      }
+    };
+    rafId = window.requestAnimationFrame(syncTime);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [audioPlaying]);
+
+  useEffect(() => {
     if (!lightboxOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setLightboxOpen(false);
@@ -733,7 +747,7 @@ export function NoteDetailView({
           )}
 
           {card.audio && (
-            <div className="rounded-[30px] bg-surface-card p-space-lg">
+            <div className="space-y-3">
               {audioSrc && (
                 <audio
                   ref={audioRef}
@@ -751,20 +765,15 @@ export function NoteDetailView({
                 />
               )}
 
-              <div className="mb-4 flex items-center justify-between">
-                <span className="font-section-label text-section-label uppercase text-text-secondary">
-                  VOICE RECORDING
-                </span>
-                <span className="font-meta-mono text-meta-mono text-text-primary tabular-nums">
-                  {formatDurationMmSs(audioCurrentTime)} / {formatDurationMmSs(audioDuration)}
-                </span>
-              </div>
-
-              {/* Seekable 24-Bar Waveform Scrubber */}
+              {/* Compact Nothing-style Waveform Pill Player */}
               {(() => {
                 const effectiveDuration = Math.max(audioDuration, 1);
                 const progressRatio = Math.max(0, Math.min(1, audioCurrentTime / effectiveDuration));
-                const bars = resampleWaveformPeaks(audioPeaks || card.audio?.peaks, 24);
+                const bars = resampleWaveformPeaks(audioPeaks || card.audio?.peaks, 40);
+                const activeIndex = Math.min(
+                  bars.length - 1,
+                  Math.max(0, Math.round(progressRatio * (bars.length - 1)))
+                );
 
                 const seekFromClientX = (clientX: number) => {
                   const track = waveformScrubRef.current;
@@ -776,103 +785,109 @@ export function NoteDetailView({
                 };
 
                 return (
-                  <div
-                    ref={waveformScrubRef}
-                    role="slider"
-                    tabIndex={0}
-                    aria-label="Seek voice recording waveform"
-                    aria-valuemin={0}
-                    aria-valuemax={Math.round(effectiveDuration)}
-                    aria-valuenow={Math.round(audioCurrentTime)}
-                    aria-valuetext={`${formatDurationMmSs(audioCurrentTime)} of ${formatDurationMmSs(audioDuration)}`}
-                    onPointerDown={(e) => {
-                      if (!audioSrc || audioLoadError) return;
-                      e.currentTarget.setPointerCapture(e.pointerId);
-                      setScrubbingWave(true);
-                      seekFromClientX(e.clientX);
-                    }}
-                    onPointerMove={(e) => {
-                      if (scrubbingWave) seekFromClientX(e.clientX);
-                    }}
-                    onPointerUp={() => setScrubbingWave(false)}
-                    onPointerCancel={() => setScrubbingWave(false)}
-                    onKeyDown={(e) => {
-                      if (!audioSrc || audioLoadError) return;
-                      if (e.key === 'ArrowRight') {
-                        e.preventDefault();
-                        seekAudio(audioCurrentTime + 5);
-                      } else if (e.key === 'ArrowLeft') {
-                        e.preventDefault();
-                        seekAudio(audioCurrentTime - 5);
-                      } else if (e.key === 'Home') {
-                        e.preventDefault();
-                        seekAudio(0);
-                      } else if (e.key === 'End') {
-                        e.preventDefault();
-                        seekAudio(effectiveDuration);
-                      }
-                    }}
-                    className="essential-focus mb-5 flex h-12 w-full cursor-pointer select-none items-center justify-between gap-1 rounded-[18px] bg-canvas/55 px-3 py-2"
-                  >
-                    {bars.map((peak, idx) => {
-                      const barPos = (idx + 0.5) / bars.length;
-                      const isPlayed = barPos <= progressRatio;
-                      return (
-                        <span
-                          key={idx}
-                          className={`flex-1 rounded-full transition-colors duration-150 ${
-                            isPlayed ? 'bg-text-primary' : 'bg-surface-subtle hover:bg-text-tertiary'
-                          }`}
-                          style={{ height: `${Math.max(5, Math.round(peak * 32))}px` }}
-                        />
-                      );
-                    })}
+                  <div className="flex items-center gap-4 rounded-[20px] border border-white/[0.06] bg-[#0b0b0c] py-2.5 pl-2.5 pr-4">
+                    <button
+                      type="button"
+                      aria-label={audioPlaying ? 'Pause recording' : 'Play recording'}
+                      onClick={togglePlayPause}
+                      disabled={!audioSrc || audioLoadError}
+                      className="essential-focus flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white text-[#0b0b0c] transition-transform duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.95] disabled:opacity-40"
+                    >
+                      {audioPlaying ? (
+                        <svg
+                          viewBox="0 0 16 16"
+                          className="h-[13px] w-[13px] fill-current"
+                          aria-hidden="true"
+                        >
+                          <rect x="3.2" y="2.5" width="3.2" height="11" rx="1" />
+                          <rect x="9.6" y="2.5" width="3.2" height="11" rx="1" />
+                        </svg>
+                      ) : (
+                        <svg
+                          viewBox="0 0 16 16"
+                          className="h-[13px] w-[13px] translate-x-[1px] fill-current"
+                          aria-hidden="true"
+                        >
+                          <path d="M4.2 2.9a1 1 0 0 1 1.52-.85l7.46 4.55a1 1 0 0 1 0 1.7l-7.46 4.55A1 1 0 0 1 4.2 12V2.9Z" />
+                        </svg>
+                      )}
+                    </button>
+
+                    <div
+                      ref={waveformScrubRef}
+                      role="slider"
+                      tabIndex={0}
+                      aria-label="Seek voice recording waveform"
+                      aria-valuemin={0}
+                      aria-valuemax={Math.round(effectiveDuration)}
+                      aria-valuenow={Math.round(audioCurrentTime)}
+                      aria-valuetext={`${formatDurationMmSs(audioCurrentTime)} of ${formatDurationMmSs(audioDuration)}`}
+                      title={`${formatDurationMmSs(audioCurrentTime)} / ${formatDurationMmSs(audioDuration)}`}
+                      onPointerDown={(e) => {
+                        if (!audioSrc || audioLoadError) return;
+                        e.currentTarget.setPointerCapture(e.pointerId);
+                        setScrubbingWave(true);
+                        seekFromClientX(e.clientX);
+                      }}
+                      onPointerMove={(e) => {
+                        if (scrubbingWave) seekFromClientX(e.clientX);
+                      }}
+                      onPointerUp={() => setScrubbingWave(false)}
+                      onPointerCancel={() => setScrubbingWave(false)}
+                      onKeyDown={(e) => {
+                        if (!audioSrc || audioLoadError) return;
+                        if (e.key === 'ArrowRight') {
+                          e.preventDefault();
+                          seekAudio(audioCurrentTime + 5);
+                        } else if (e.key === 'ArrowLeft') {
+                          e.preventDefault();
+                          seekAudio(audioCurrentTime - 5);
+                        } else if (e.key === 'Home') {
+                          e.preventDefault();
+                          seekAudio(0);
+                        } else if (e.key === 'End') {
+                          e.preventDefault();
+                          seekAudio(effectiveDuration);
+                        } else if (e.key === ' ' || e.key === 'Enter') {
+                          e.preventDefault();
+                          togglePlayPause();
+                        }
+                      }}
+                      className="essential-focus flex h-8 flex-1 cursor-pointer select-none items-center justify-between rounded-lg"
+                    >
+                      {bars.map((peak, idx) => {
+                        const isActive = idx === activeIndex;
+                        const isPlayed = idx < activeIndex;
+                        const barHeight = isActive
+                          ? 28
+                          : Math.max(8, Math.round(peak * 26));
+                        return (
+                          <span
+                            key={idx}
+                            className={`w-[2.5px] shrink-0 rounded-full transition-colors duration-100 sm:w-[3px] ${
+                              isActive
+                                ? 'bg-accent-red'
+                                : isPlayed
+                                  ? 'bg-white'
+                                  : 'bg-[#4e4e52]'
+                            }`}
+                            style={{ height: `${barHeight}px` }}
+                          />
+                        );
+                      })}
+                    </div>
                   </div>
                 );
               })()}
 
-              <div className="flex items-center justify-center gap-4">
-                <button
-                  type="button"
-                  aria-label="Rewind 10 seconds"
-                  onClick={() => seekAudio(audioCurrentTime - 10)}
-                  disabled={!audioSrc || audioLoadError}
-                  className="essential-focus flex h-10 w-10 items-center justify-center rounded-full bg-surface-subtle text-text-primary disabled:opacity-40"
-                >
-                  <span className="material-symbols-outlined text-[20px]">replay_10</span>
-                </button>
-
-                <button
-                  type="button"
-                  aria-label={audioPlaying ? 'Pause recording' : 'Play recording'}
-                  onClick={togglePlayPause}
-                  disabled={!audioSrc || audioLoadError}
-                  className="essential-focus flex h-14 w-14 items-center justify-center rounded-full bg-text-primary text-canvas transition-transform active:scale-[0.95] disabled:opacity-40"
-                >
-                  <span className="material-symbols-outlined material-symbols-filled text-[28px]">
-                    {audioPlaying ? 'pause' : 'play_arrow'}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  aria-label="Forward 10 seconds"
-                  onClick={() => seekAudio(audioCurrentTime + 10)}
-                  disabled={!audioSrc || audioLoadError}
-                  className="essential-focus flex h-10 w-10 items-center justify-center rounded-full bg-surface-subtle text-text-primary disabled:opacity-40"
-                >
-                  <span className="material-symbols-outlined text-[20px]">forward_10</span>
-                </button>
-              </div>
-
               {audioLoadError && (
-                <p className="mt-3 text-center font-body-sm text-body-sm text-accent-red">
+                <p className="px-2 font-body-sm text-body-sm text-accent-red">
                   Audio stream unavailable offline or expired. Sync online to reload.
                 </p>
               )}
 
               {card.audio.highlightTimestamps && card.audio.highlightTimestamps.length > 0 && (
-                <div className="mt-5 border-t border-surface-subtle pt-4">
+                <div className="rounded-[24px] bg-surface-card p-space-md">
                   <p className="mb-2 font-section-label text-section-label uppercase text-text-secondary">
                     KEY MOMENTS
                   </p>
