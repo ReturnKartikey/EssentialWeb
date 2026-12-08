@@ -8,6 +8,8 @@ A monochrome desktop web companion for Nothing Phone's **Essential Space**. It s
 
 ## Screenshots
 
+![Essential Space Web sign-in screen with floating blurred card backdrop](docs/screenshots/login.png)
+
 | Library & Collections | For You (Events & Tasks) |
 | --- | --- |
 | ![Library view with collections, synced phone tag pills, masonry grid, and translucent dock](docs/screenshots/library.jpg) | ![For You view with upcoming events carousel and interactive tasks](docs/screenshots/for-you.jpg) |
